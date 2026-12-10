@@ -1,0 +1,21 @@
+{
+  "name": "Request validation errors",
+  "description": "Identity fields are trimmed and range-checked; broken JSON and extra JSON values are invalid_json; missing and bad tokens are 401; unknown codes are 404 on every endpoint.",
+  "config": {},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"   ","deviceId":"d","displayName":"x"},"expect":{"status":422,"body":{"error":"validation_error","message":"userId must be between 1 and 128 characters"}}},
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u","deviceId":"","displayName":"x"},"expect":{"status":422,"body":{"error":"validation_error","message":"deviceId must be between 1 and 128 characters"}}},
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u","deviceId":"d","displayName":" "},"expect":{"status":422,"body":{"error":"validation_error","message":"displayName must be between 1 and 80 characters"}}},
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u","deviceId":"d","displayName":"x","avatarUrl":"ftp://example.test/a.png"},"expect":{"status":422,"body":{"error":"validation_error","message":"avatarUrl must be an http(s) URL"}}},
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u","deviceId":"d","displayName":"x","maxMembers":1},"expect":{"status":422,"body":{"error":"validation_error","message":"maxMembers must be between 2 and 10"}}},
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":"not json","expect":{"status":422,"body":{"error":"invalid_json","message":"Malformed JSON body."}}},
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","rawBody":"{\"userId\":\"u\",\"deviceId\":\"d\",\"displayName\":\"x\"} {}","expect":{"status":422,"body":{"error":"invalid_json","message":"Request body must contain one JSON object."}}},
+    {"do":"http","as":"A","method":"POST","path":"/api/parties/ZZZZZZ/join","body":{"userId":"u","deviceId":"d","displayName":"x"},"expect":{"status":404,"body":{"error":"no_such_party","message":"No party with that code."}}},
+    {"do":"http","as":"A","method":"POST","path":"/api/parties/abc/join","body":{"userId":"u","deviceId":"d","displayName":"x"},"expect":{"status":404,"body":{"error":"no_such_party"}}},
+    {"do":"http","as":"A","method":"GET","path":"/api/parties/ZZZZZZ/preview","expect":{"status":404,"body":{"error":"no_such_party"}}},
+    {"do":"http","as":"A","method":"GET","path":"/api/parties/ZZZZZZ","expect":{"status":401,"body":{"error":"unauthorized","message":"Missing bearer token."}}},
+    {"do":"http","as":"A","method":"GET","path":"/api/parties/ZZZZZZ","headers":{"Authorization":"Bearer <token>"},"expect":{"status":404,"body":{"error":"no_such_party"}}},
+    {"do":"http","as":"A","method":"POST","path":"/api/parties/ZZZZZZ/leave","expect":{"status":401,"body":{"error":"unauthorized","message":"Missing bearer token."}}}
+  ]
+}

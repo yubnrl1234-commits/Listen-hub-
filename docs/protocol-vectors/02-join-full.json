@@ -1,0 +1,13 @@
+{
+  "name": "Join a full party",
+  "description": "A party capped at two refuses a third device with 409 party_full. The same device rejoining with its token still gets in; without the token it is refused.",
+  "config": {},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice","maxMembers":2},"expect":{"status":201,"body":{"code":"<code>","token":"<token>","party":{"maxMembers":2}}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"code":"<code>","you":{"isHost":false}}}},
+    {"do":"http","as":"C","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_carol","deviceId":"d_carol","displayName":"Carol"},"expect":{"status":409,"body":{"error":"party_full","message":"This party is full (2 devices)."}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","headers":{"Authorization":"Bearer <token:B>"},"body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"you":{"displayName":"Bob","isHost":false}}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":401,"body":{"error":"rejoin_denied","message":"This device is already in that party. Rejoin from the app it was joined from."}}}
+  ]
+}

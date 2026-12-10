@@ -1,0 +1,23 @@
+{
+  "name": "Maximum party age",
+  "description": "A party is dropped once its age is greater than the maximum, even with a socket connected. The beat at the age limit still sends state, then the party is removed and the socket closed with no bye. Later calls are 404.",
+  "config": {"party_max_age_ms":4000,"empty_party_ttl_ms":3600000,"state_heartbeat_ms":1000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{},"serverMs":0},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"advance","ms":1000},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":0,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":1000}]},
+    {"do":"advance","ms":1000},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":0,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":2000}]},
+    {"do":"advance","ms":1000},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":0,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":3000}]},
+    {"do":"advance","ms":1000},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":0,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":4000}]},
+    {"do":"advance","ms":1000},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":0,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":5000}]},
+    {"do":"expect_no_frames","to":"A"},
+    {"do":"http","as":"A","method":"GET","path":"/api/parties/<code>","headers":{"Authorization":"Bearer <token:A>"},"expect":{"status":404,"body":{"error":"no_such_party"}}}
+  ]
+}

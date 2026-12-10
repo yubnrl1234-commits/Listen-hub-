@@ -1,0 +1,23 @@
+{
+  "name": "Next and previous at the queue ends",
+  "description": "Stepping sets the target track at position 0, playing, with a fresh play lead and a new seq. queueSeq does not change, so no queue frame is sent. Stepping past either end is refused.",
+  "config": {"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{},"serverMs":0},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"setTrack","track":{"videoId":"t0","title":"T0"}}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":1,"track":{"videoId":"t0","title":"T0","artist":"","fromAutoplay":false},"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":true,"positionMs":0,"anchorMs":350,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0}},{"type":"activity","action":"setTrack","by":"Alice","detail":"Changed the song to \"T0\"","atMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"setQueue","queueIndex":0,"queue":[{"videoId":"t0","title":"T0"},{"videoId":"t1","title":"T1"}]}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"queue","queue":{"seq":1,"index":0,"items":[{"videoId":"t0","title":"T0","artist":"","fromAutoplay":false},{"videoId":"t1","title":"T1","artist":"","fromAutoplay":false}]},"serverMs":0},{"type":"state","playback":{"seq":1,"track":null,"queueSeq":1,"queueIndex":0,"queueLength":2,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":0},{"type":"activity","action":"setQueue","by":"Alice","detail":"Replaced the queue with 2 tracks","atMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"next"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":2,"track":{"videoId":"t1","title":"T1","artist":"","fromAutoplay":false},"queueSeq":1,"queueIndex":1,"queueLength":2,"isPlaying":true,"positionMs":0,"anchorMs":350,"effectivePositionMs":0,"updatedBy":null,"startedBy":"<member-id>","startedByName":"Alice","autoplayEnabled":false,"updatedAtMs":0},"serverMs":0},{"type":"activity","action":"next","by":"Alice","detail":"Skipped to the next song","atMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"next"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"end_of_queue","message":"Already at the end of the queue."}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"previous"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":3,"track":{"videoId":"t0","title":"T0","artist":"","fromAutoplay":false},"queueSeq":1,"queueIndex":0,"queueLength":2,"isPlaying":true,"positionMs":0,"anchorMs":350,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":"Alice","autoplayEnabled":false,"updatedAtMs":0},"serverMs":0},{"type":"activity","action":"previous","by":"Alice","detail":"Went back to the previous song","atMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"previous"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"start_of_queue","message":"Already at the beginning of the queue."}]}
+  ]
+}

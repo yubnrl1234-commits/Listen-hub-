@@ -1,0 +1,17 @@
+{
+  "name": "Socket token, origin and subprotocol",
+  "description": "The socket handshake is refused before the upgrade with a plain-text status: 401 without a token, 404 for an unknown party, 401 for a bad token. The token may travel as a bearer header or as a subprotocol next to the subprotocol name; only the name is echoed back.",
+  "config": {"allowed_origins":["https://web.example.test"]},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>","token":"","expect":{"status":401}},
+    {"do":"ws_connect","as":"B","party":"ZZZZZZ","token":"<token:A>","expect":{"status":404}},
+    {"do":"ws_connect","as":"B","party":"<code>","token":"nottherighttoken","expect":{"status":401}},
+    {"do":"ws_connect","as":"A","party":"<code>","token":"<token:A>","expect":{"status":101,"subprotocol":null}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{},"serverMs":0},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"ws_close","as":"A"},
+    {"do":"ws_connect","as":"B","party":"<code>","protocols":["bitchord.v1","bitchord.token.<token:A>"],"expect":{"status":101,"subprotocol":"bitchord.v1"}},
+    {"do":"expect_frames","to":"B","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{},"serverMs":0},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]}
+  ]
+}

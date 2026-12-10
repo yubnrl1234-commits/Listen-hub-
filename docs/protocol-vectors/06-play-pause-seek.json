@@ -1,0 +1,27 @@
+{
+  "name": "Play, pause and seek",
+  "description": "play and seek while playing anchor 350 ms ahead; pause anchors now and reports the position that was true. seq rises on every one. A seek without positionMs is refused. A negative position becomes 0.",
+  "config": {},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{},"serverMs":0},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"play"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":1,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":true,"positionMs":0,"anchorMs":350,"effectivePositionMs":0,"updatedBy":"<member-id>","startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":0},{"type":"activity","action":"play","by":"Alice","detail":"Started playback","atMs":0}]},
+    {"do":"advance","ms":1000},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"pause"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":2,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":650,"anchorMs":1000,"effectivePositionMs":650,"updatedBy":"<member-id>","startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":1000},"serverMs":1000},{"type":"activity","action":"pause","by":"Alice","detail":"Paused playback","atMs":1000}]},
+    {"do":"advance","ms":100},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"play","positionMs":5000}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":3,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":true,"positionMs":5000,"anchorMs":1450,"effectivePositionMs":5000,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":1100},"serverMs":1100},{"type":"activity","action":"play","by":"Alice","detail":"Started playback","atMs":1100}]},
+    {"do":"advance","ms":500},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"seek","positionMs":90000}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":4,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":true,"positionMs":90000,"anchorMs":1950,"effectivePositionMs":90000,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":1600},"serverMs":1600},{"type":"activity","action":"seek","by":"Alice","detail":"Changed the playback position","atMs":1600}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"seek"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"missing_position","message":"seek requires positionMs"}]},
+    {"do":"advance","ms":100},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"seek","positionMs":-5}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":5,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":true,"positionMs":0,"anchorMs":2050,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":1700},"serverMs":1700},{"type":"activity","action":"seek","by":"Alice","detail":"Changed the playback position","atMs":1700}]}
+  ]
+}
