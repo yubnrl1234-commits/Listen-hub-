@@ -1,0 +1,31 @@
+{
+  "name": "Queue remove and move",
+  "description": "The current item cannot be removed. A remove needs videoId or index. Moves must stay after the current index and inside the queue. A move to the same index succeeds without changing the queue.",
+  "config": {"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{},"serverMs":0},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"setTrack","track":{"videoId":"t0","title":"T0"}}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":1,"track":{"videoId":"t0","title":"T0","artist":"","fromAutoplay":false},"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0}},{"type":"activity","action":"setTrack","by":"Alice","detail":"Changed the song to \"T0\"","atMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"setQueue","queueIndex":0,"queue":[{"videoId":"t0","title":"T0"},{"videoId":"t1","title":"T1"},{"videoId":"t2","title":"T2"}]}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"queue","queue":{"seq":1,"index":0,"items":[{"videoId":"t0","title":"T0","artist":"","fromAutoplay":false},{"videoId":"t1","title":"T0","artist":"","fromAutoplay":false},{"videoId":"t2","title":"T0","artist":"","fromAutoplay":false}]},"serverMs":0},{"type":"state","playback":{"seq":1,"track":null,"queueSeq":1,"queueIndex":0,"queueLength":3,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":0},{"type":"activity","action":"setQueue","by":"Alice","detail":"Replaced the queue with 3 tracks","atMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"queueRemove","videoId":"t0"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"not_found","message":"Track is not in the upcoming queue"}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"queueRemove"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"missing_track","message":"queueRemove requires videoId or index"}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"queueMove","fromIndex":0,"toIndex":1}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"invalid_move","message":"Invalid queue move indices"}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"queueMove","fromIndex":1,"toIndex":5}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"invalid_move","message":"Invalid queue move indices"}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"queueMove","fromIndex":1,"toIndex":1}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":1,"track":null,"queueSeq":1,"queueIndex":0,"queueLength":3,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":0},{"type":"activity","action":"queueMove","by":"Alice","detail":"Reordered the upcoming queue","atMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"queueRemove","index":2}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"queue","queue":{"seq":2,"index":0,"items":[{"videoId":"t0","title":"T0","artist":"","fromAutoplay":false},{"videoId":"t1","title":"T0","artist":"","fromAutoplay":false}]},"serverMs":0},{"type":"state","playback":{"seq":1,"track":null,"queueSeq":2,"queueIndex":0,"queueLength":2,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":0},{"type":"activity","action":"queueRemove","by":"Alice","detail":"Removed a track from the queue","atMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"queueClear"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"queue","queue":{"seq":3,"index":0,"items":[{"videoId":"t0","title":"T0","artist":"","fromAutoplay":false}]},"serverMs":0},{"type":"state","playback":{"seq":1,"track":null,"queueSeq":3,"queueIndex":0,"queueLength":1,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":0},{"type":"activity","action":"queueClear","by":"Alice","detail":"Cleared upcoming tracks","atMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"queueClear"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"no_upcoming","message":"No upcoming tracks to clear"}]}
+  ]
+}

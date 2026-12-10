@@ -1,0 +1,22 @@
+{
+  "name": "Disconnect grace",
+  "description": "A closed socket marks the member disconnected at once and broadcasts members, but keeps the membership for the grace period. The sweep runs with the heartbeat pass, so removal is seen on a later beat. lastSeenMs was set when the socket connected.",
+  "config": {"disconnect_grace_ms":1000,"state_heartbeat_ms":1000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"code":"<code>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{},"serverMs":0},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"ws_connect","as":"B","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},{"memberId":"<member-id>","userId":"u_bob","displayName":"Bob","avatarUrl":null,"isHost":false,"connected":false,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"expect_frames","to":"B","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_bob","displayName":"Bob","avatarUrl":null,"isHost":false,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{},"serverMs":0},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},{"memberId":"<member-id>","userId":"u_bob","displayName":"Bob","avatarUrl":null,"isHost":false,"connected":false,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"ws_close","as":"B"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},{"memberId":"<member-id>","userId":"u_bob","displayName":"Bob","avatarUrl":null,"isHost":false,"connected":false,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"advance","ms":1000},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":0,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":1000}]},
+    {"do":"advance","ms":1000},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":0,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":2000},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":2000}]},
+    {"do":"http","as":"A","method":"GET","path":"/api/parties/<code>/preview","expect":{"status":200,"body":{"memberCount":1,"isFull":false}}}
+  ]
+}

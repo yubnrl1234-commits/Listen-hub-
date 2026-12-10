@@ -1,0 +1,19 @@
+{
+  "name": "State heartbeat resend",
+  "description": "The server resends state every state_heartbeat_ms to every party with a connected socket, whether or not anything changed. The ticker is process-wide and started at 0, so beats land on multiples of the interval. The state frame carries no queue and does not repeat the welcome.",
+  "config": {"state_heartbeat_ms":2000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{},"serverMs":0},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"advance","ms":1000},
+    {"do":"expect_no_frames","to":"A"},
+    {"do":"advance","ms":1000},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":0,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":2000}]},
+    {"do":"advance","ms":2000},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":0,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":4000}]},
+    {"do":"advance","ms":2000},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":0,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":0},"serverMs":6000}]}
+  ]
+}

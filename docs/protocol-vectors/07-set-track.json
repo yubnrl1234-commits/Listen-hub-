@@ -1,0 +1,15 @@
+{
+  "name": "setTrack",
+  "description": "A track needs videoId. isPlaying defaults to true and the anchor is play_lead ahead. queueIndex is only used to locate a track, so with an empty queue it stays -1 and the queue length stays 0. A track without videoId is refused.",
+  "config": {},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{},"serverMs":0},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"setTrack","queueIndex":0,"track":{"videoId":"v1","title":"Song One","artist":"Artist One","durationMs":200000}}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":1,"track":{"videoId":"v1","title":"Song One","artist":"Artist One","fromAutoplay":false},"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":true,"positionMs":0,"anchorMs":350,"effectivePositionMs":0,"updatedBy":null,"startedBy":"<member-id>","startedByName":"Alice","autoplayEnabled":false,"updatedAtMs":0},"serverMs":0},{"type":"activity","action":"setTrack","by":"Alice","detail":"Changed the song to \"Song One\"","atMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"setTrack","track":{"title":"No id"}}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"invalid_track","message":"Track must include videoId"}]}
+  ]
+}

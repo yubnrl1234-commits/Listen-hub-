@@ -1,0 +1,21 @@
+{
+  "name": "Per-member frame and control budgets",
+  "description": "Budgets start full and refill continuously. With 3 frames and 2 controls per second: the fourth ping in the same instant is refused, and after one second three controls spend the frame budget while the third control is refused by the control budget. Refusals are error frames; the socket stays open.",
+  "config": {"frame_rate_per_second":3,"control_rate_per_second":2,"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{},"serverMs":0},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"ping","clientMs":1}},
+    {"do":"ws_send","as":"A","frame":{"type":"ping","clientMs":2}},
+    {"do":"ws_send","as":"A","frame":{"type":"ping","clientMs":3}},
+    {"do":"ws_send","as":"A","frame":{"type":"ping","clientMs":4}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"pong","clientMs":1,"serverMs":0},{"type":"pong","clientMs":2,"serverMs":0},{"type":"pong","clientMs":3,"serverMs":0},{"type":"error","error":"rate_limited","message":"Too many messages at once."}]},
+    {"do":"advance","ms":1000},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"pause"}},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"pause"}},
+    {"do":"ws_send","as":"A","frame":{"type":"control","action":"pause"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":1,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":1000,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":1000},"serverMs":1000},{"type":"activity","action":"pause","by":"Alice","detail":"Paused playback","atMs":1000},{"type":"state","playback":{"seq":2,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":1000,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":1000},"serverMs":1000},{"type":"activity","action":"pause","by":"Alice","detail":"Paused playback","atMs":1000},{"type":"error","error":"rate_limited","message":"Too many controls at once."}]}
+  ]
+}

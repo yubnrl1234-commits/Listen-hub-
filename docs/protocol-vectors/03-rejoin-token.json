@@ -1,0 +1,15 @@
+{
+  "name": "Rejoin with and without a token",
+  "description": "A rejoin with the member's own token returns the same membership and keeps the token. A missing or wrong token is refused and changes nothing. A membership that left is gone, so the old token no longer matches and the next join is a new member.",
+  "config": {},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"code":"<code>"}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":401,"body":{"error":"rejoin_denied"}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","headers":{"Authorization":"Bearer deadbeef"},"body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":401,"body":{"error":"rejoin_denied"}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","headers":{"Authorization":"Bearer <token:B>"},"body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bobby"},"expect":{"status":200,"body":{"token":"<token>","you":{"memberId":"<member-id:B>","displayName":"Bobby","isHost":false,"connected":false}}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/leave","headers":{"Authorization":"Bearer <token:B>"},"expect":{"status":200,"body":{"ok":true}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","headers":{"Authorization":"Bearer <token:B>"},"body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"you":{"isHost":false}}}}
+  ]
+}

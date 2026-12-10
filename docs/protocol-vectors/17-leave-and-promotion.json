@@ -1,0 +1,24 @@
+{
+  "name": "Leave and host promotion",
+  "description": "leave needs the member's token and removes the membership: the leaver's socket gets bye with reason left and stays open, everyone else gets members with no activity. When the host leaves, one surviving member becomes host, and the setting stays with the party.",
+  "config": {"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"code":"<code>"}}},
+    {"do":"http","as":"C","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_carol","deviceId":"d_carol","displayName":"Carol"},"expect":{"status":200,"body":{"code":"<code>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{},"serverMs":0},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"ws_connect","as":"C","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},{"memberId":"<member-id>","userId":"u_carol","displayName":"Carol","avatarUrl":null,"isHost":false,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"expect_frames","to":"C","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_carol","displayName":"Carol","avatarUrl":null,"isHost":false,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{},"serverMs":0},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},{"memberId":"<member-id>","userId":"u_carol","displayName":"Carol","avatarUrl":null,"isHost":false,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/leave","headers":{"Authorization":"Bearer <token:B>"},"expect":{"status":200,"body":{"ok":true}}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},{"memberId":"<member-id>","userId":"u_carol","displayName":"Carol","avatarUrl":null,"isHost":false,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"expect_frames","to":"C","frames":[{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},{"memberId":"<member-id>","userId":"u_carol","displayName":"Carol","avatarUrl":null,"isHost":false,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"http","as":"A","method":"POST","path":"/api/parties/<code>/leave","headers":{"Authorization":"Bearer <token:A>"},"expect":{"status":200,"body":{"ok":true}}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"bye","reason":"left"}]},
+    {"do":"expect_frames","to":"C","frames":[{"type":"members","members":[{"memberId":"<member-id>","userId":"u_carol","displayName":"Carol","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0}],"maxMembers":5,"hostOnlyControl":false,"serverMs":0}]},
+    {"do":"expect_no_frames","to":"A"},
+    {"do":"http","as":"C","method":"GET","path":"/api/parties/<code>","headers":{"Authorization":"Bearer <token:C>"},"expect":{"status":200,"body":{"code":"<code>","members":[{"displayName":"Carol","isHost":true,"connected":true}]}}}
+  ]
+}

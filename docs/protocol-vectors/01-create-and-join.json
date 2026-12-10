@@ -1,0 +1,14 @@
+{
+  "name": "Create and join",
+  "description": "Create gives 201 with the host token; join gives 200 to a second device; preview is public; the snapshot needs a bearer token.",
+  "config": {},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","headers":{"Content-Type":"application/json"},"body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice","maxMembers":3,"autoplayEnabled":true},"expect":{"status":201,"body":{"code":"<code>","token":"<token>","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":false,"joinedAtMs":0,"lastSeenMs":0},"party":{"code":"<code>","createdAtMs":0,"maxMembers":3,"hostOnlyControl":false,"members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":false,"joinedAtMs":0,"lastSeenMs":0}],"playback":{"seq":0,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":0,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":true,"updatedAtMs":0},"queue":{"seq":0,"index":-1,"items":[]},"serverMs":0}}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","headers":{"Content-Type":"application/json"},"body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"code":"<code>","token":"<token:B>","you":{"memberId":"<member-id>","userId":"u_bob","displayName":"Bob","avatarUrl":null,"isHost":false,"connected":false,"joinedAtMs":0,"lastSeenMs":0},"party":{"code":"<code>","maxMembers":3,"members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":false,"joinedAtMs":0,"lastSeenMs":0},{"memberId":"<member-id>","userId":"u_bob","displayName":"Bob","avatarUrl":null,"isHost":false,"connected":false,"joinedAtMs":0,"lastSeenMs":0}],"serverMs":0}}}},
+    {"do":"http","as":"B","method":"GET","path":"/api/parties/<code>/preview","expect":{"status":200,"body":{"code":"<code>","hostName":"Alice","memberCount":2,"maxMembers":3,"isFull":false,"members":[{"displayName":"Alice","avatarUrl":null,"isHost":true},{"displayName":"Bob","avatarUrl":null,"isHost":false}]}}},
+    {"do":"http","as":"A","method":"GET","path":"/api/parties/<code>","headers":{"Authorization":"Bearer <token:A>"},"expect":{"status":200,"body":{"code":"<code>","maxMembers":3,"hostOnlyControl":false,"serverMs":0}}},
+    {"do":"http","as":"A","method":"GET","path":"/api/parties/<code>","expect":{"status":401,"body":{"error":"unauthorized","message":"Missing bearer token."}}},
+    {"do":"http","as":"A","method":"GET","path":"/api/parties/<code>","headers":{"Authorization":"Bearer nottherighttoken"},"expect":{"status":401,"body":{"error":"bad_token","message":"This device is not a member of that party."}}}
+  ]
+}

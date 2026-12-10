@@ -1,0 +1,22 @@
+{
+  "name": "Ping, pong and clock fields",
+  "description": "The server clock starts at 0. /api/time reports it. A ping echoes clientMs untouched and adds serverMs; sync replies with state, syncQueue with queue, both only to the sender.",
+  "config": {"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"advance","ms":1234},
+    {"do":"http","as":"A","method":"GET","path":"/api/time","expect":{"status":200,"body":{"serverMs":1234}}},
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{"code":"<code>","serverMs":1234,"createdAtMs":1234},"serverMs":1234},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":1234,"lastSeenMs":1234}],"maxMembers":5,"hostOnlyControl":false,"serverMs":1234}]},
+    {"do":"ws_send","as":"A","frame":{"type":"ping","clientMs":111}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"pong","clientMs":111,"serverMs":1234}]},
+    {"do":"ws_send","as":"A","frame":{"type":"sync"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"state","playback":{"seq":0,"track":null,"queueSeq":0,"queueIndex":-1,"queueLength":0,"isPlaying":false,"positionMs":0,"anchorMs":1234,"effectivePositionMs":0,"updatedBy":null,"startedBy":null,"startedByName":null,"autoplayEnabled":false,"updatedAtMs":1234},"serverMs":1234}]},
+    {"do":"ws_send","as":"A","frame":{"type":"syncQueue"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"queue","queue":{"seq":0,"index":-1,"items":[]},"serverMs":1234}]},
+    {"do":"ws_send","as":"A","frame":{"type":"bogus"}},
+    {"do":"ws_send","as":"A","frame":{"nope":true}},
+    {"do":"expect_no_frames","to":"A"}
+  ]
+}
