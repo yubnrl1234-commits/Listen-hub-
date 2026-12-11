@@ -31,6 +31,44 @@ npm run build
 npm start
 ```
 
+## Live check
+
+`scripts/live-check.mjs` checks a running hub end to end: health, party
+creation, both WebSockets, chat, a play control, an empty chat, leave, and a
+ping. It needs Node.js 22 or newer and nothing else: no install step, no
+dependencies. Works the same against the Node adapter and a Cloudflare Worker.
+
+From Termux:
+
+```sh
+node scripts/live-check.mjs https://YOUR-HUB-ADDRESS
+```
+
+Expected output for a hub that works:
+
+```
+PASS health: GET /healthz returned ok
+PASS create: party ABC123 created for member A
+PASS connect A: welcome received, features ["chat"]
+PASS join B: both sockets received a members frame with 2 members
+PASS chat: both members received the chat frame with the right sender and text
+PASS play: B received state with isPlaying true, seq 1
+PASS empty chat: B got error chat_empty ("Message is empty.") and A got no chat
+PASS latency: ping/pong round trip 2 ms
+PASS leave A: B received a members frame with 1 member
+PASS leave B: the party no longer accepts the old member token (401)
+PASS live check: the hub is working
+```
+
+The code and the round-trip time change from run to run. Each wait gives up
+after 10 seconds, and the first failure exits with code 1. Tokens are never
+printed. A hub can print one `NOTE` line after the leave step, because a party
+that lost its last member is kept for `empty_party_ttl_ms` (120 s by default)
+and a new join can still succeed in that time.
+
+The ping/pong runs just before the leave step, because leaving detaches the
+leaver's own socket.
+
 ## Development
 
 ```sh
