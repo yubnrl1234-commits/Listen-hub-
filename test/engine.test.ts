@@ -119,6 +119,22 @@ describe("engine lifecycle", () => {
     });
   });
 
+  test("generateCode supplies party codes and still retries a collision", () => {
+    const clock = clockFrom();
+    const codes = ["AAAAAA", "AAAAAA", "BBBBBB"];
+    let index = 0;
+    const engine = createEngine({
+      config: { create_rate_per_minute: 0 },
+      now: clock.now,
+      generateCode: () => codes[index++] ?? "ZZZZZZ",
+    });
+    const first = engine.httpRequest({ method: "POST", path: "/api/parties", body: createBody });
+    expect((first.response.body as { code: string }).code).toBe("AAAAAA");
+    const second = engine.httpRequest({ method: "POST", path: "/api/parties", body: createBody });
+    expect((second.response.body as { code: string }).code).toBe("BBBBBB");
+    expect(index).toBe(3);
+  });
+
   test("nextDeadline follows the party heartbeat phase", () => {
     const clock = clockFrom(1000);
     const engine = createEngine({

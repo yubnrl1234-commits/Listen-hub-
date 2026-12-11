@@ -9,10 +9,10 @@ import { randomUUID } from "node:crypto";
 import { WebSocketServer, type WebSocket } from "ws";
 
 import type { Effect, Engine } from "../../engine/index.js";
+import { parseWebSocketPath } from "../shared/routes.js";
 
 const SUBPROTOCOL = "bitchord.v1";
 const TOKEN_PREFIX = "bitchord.token.";
-const PARTY_PATH = /^\/ws\/parties\/([^/]+)$/;
 const TEXT_TYPE = "text/plain; charset=utf-8";
 
 export interface WsContext {
@@ -167,12 +167,11 @@ export function attachWebSocket(ctx: WsContext, server: Server): () => void {
 
   server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     const url = new URL(req.url ?? "/", "http://localhost");
-    const match = PARTY_PATH.exec(url.pathname);
-    if (match === null) {
+    const partyCode = parseWebSocketPath(url.pathname);
+    if (partyCode === null) {
       rejectUpgrade(socket, 404, "404 page not found");
       return;
     }
-    const partyCode = decodeURIComponent(match[1]);
     const protocols = offeredProtocols(req);
     const connId = randomUUID();
     const result = ctx.engine.wsConnect(connId, partyCode, {

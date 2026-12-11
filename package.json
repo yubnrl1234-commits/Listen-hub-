@@ -7,18 +7,23 @@
     "node": ">=18"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.cloudflare.json --noEmit",
+    "typecheck:cf": "tsc -p tsconfig.cloudflare.json --noEmit",
     "test": "vitest run",
     "build": "tsc",
-    "start": "node dist/adapters/node/server.js"
+    "start": "node dist/adapters/node/server.js",
+    "dev:cf": "wrangler dev",
+    "deploy:cf": "wrangler deploy"
   },
   "dependencies": {
     "ws": "^8.23.2"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260702.1",
     "@types/node": "^20.11.0",
     "@types/ws": "^8.18.2",
     "typescript": "^5.4.0",
-    "vitest": "^1.6.0"
+    "vitest": "^1.6.0",
+    "wrangler": "^4.173.1"
   }
 }

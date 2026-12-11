@@ -92,7 +92,7 @@ export function createEngine(options: EngineOptions): Engine {
   const random: RandomFn = options.random ?? Math.random;
   const state = emptyState();
   const limiter = options.ipLimiter ?? defaultLimiter(state, config);
-  const rt = new Runtime(state, config, random, limiter, options.now);
+  const rt = new Runtime(state, config, random, limiter, options.now, options.generateCode);
 
   function tick(): Effect[] {
     rt.begin();

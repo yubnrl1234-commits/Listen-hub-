@@ -8,7 +8,7 @@ import type {
   PartyState,
 } from "./types.js";
 import type { RandomFn } from "./util.js";
-import { normaliseCode } from "./util.js";
+import { newCode, normaliseCode } from "./util.js";
 
 /** State plus the effect buffer every public call works against. */
 export class Runtime {
@@ -18,6 +18,8 @@ export class Runtime {
   limiter: IpLimiter;
   /** The injected server clock, in milliseconds. */
   now: () => number;
+  /** Draws a party code, unless the caller supplied its own generator. */
+  generateCode: () => string;
   effects: Effect[] = [];
 
   constructor(
@@ -26,12 +28,14 @@ export class Runtime {
     random: RandomFn,
     limiter: IpLimiter,
     now: () => number,
+    generateCode?: () => string,
   ) {
     this.state = state;
     this.config = config;
     this.random = random;
     this.limiter = limiter;
     this.now = now;
+    this.generateCode = generateCode ?? (() => newCode(this.random));
   }
 
   begin(): void {

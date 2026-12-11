@@ -160,4 +160,6 @@ export interface EngineOptions {
   /** Uniform in [0, 1). Used for party codes, tokens and member ids. */
   random?: () => number;
   ipLimiter?: IpLimiter;
+  /** Supplies a party code instead of the random draw when set. */
+  generateCode?: () => string;
 }

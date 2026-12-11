@@ -4,7 +4,6 @@ import { defaultMaxMembers } from "./config.js";
 import { joinParty, newParty, removeMember } from "./party.js";
 import { bearerToken, clientIp, decodeBody, json, jsonError, validateIdentity } from "./request.js";
 import { byeFrame, joinedOrder, memberView, membersFrame, partySnapshot } from "./views.js";
-import { newCode } from "./util.js";
 
 export function createParty(rt: Runtime, req: HttpRequest): HttpResponse {
   const ip = clientIp(rt, req);
@@ -35,7 +34,7 @@ export function createParty(rt: Runtime, req: HttpRequest): HttpResponse {
 
   let code = "";
   for (let attempt = 0; attempt < 12; attempt += 1) {
-    const candidate = newCode(rt.random);
+    const candidate = rt.generateCode();
     if (rt.state.parties[candidate] === undefined) {
       code = candidate;
       break;
