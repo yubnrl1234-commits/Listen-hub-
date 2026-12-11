@@ -70,6 +70,7 @@ Markers appear in expected values and in request fields.
 | `"<member-id>"` | a 16-character lower-case hex member id |
 | `"<token:A>"` | the token issued to alias A |
 | `"<member-id:A>"` | the member id issued to alias A |
+| `"<absent>"` | the key must not be present in the object at all |
 
 In a request field, `"<code>"`, `"<token:A>"` and `"<member-id:A>"` resolve to
 the values the scenario has already learned. Every HTTP response is stored under
@@ -101,6 +102,19 @@ its alias, so `you.memberId` of alias A is `"<member-id:A>"`.
 | 20-max-party-age | hard 12 h style expiry, socket closed |
 | 21-state-heartbeat | resend cadence |
 | 22-validation-errors | identity, JSON and token errors |
+| 23-chat-basic | chat on, `features: ["chat"]`, one message to both members |
+| 24-chat-validation | trim, control characters, `chat_empty`, `chat_too_long`, exact limit |
+| 25-chat-rate-limit | burst, refusal, recovery after the window, refusals uncounted |
+| 26-chat-disabled | welcome without `features`, `chat` frame ignored |
+| 27-chat-late-joiner | no chat history for a member that joins later |
+| 28-chat-disconnected-member | a member with no socket gets no chat and cannot send |
+
+Room chat is an extension of the reference protocol, described in
+[§12 of PROTOCOL.md](../PROTOCOL.md#12-extension-chat-implemented-in-listen-hub-absent-from-the-reference-server).
+The vector runner starts every scenario with `chat_enabled: false`, so the
+existing scenarios keep the reference welcome frame without `features`. A
+scenario that sets `chat_enabled` in its own `config` overrides that default;
+scenarios 23 to 28 do so.
 
 ## Provenance
 

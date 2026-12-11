@@ -1,0 +1,23 @@
+{
+  "name": "Chat text validation",
+  "description": "chat_max_length is 5 here. Empty or whitespace-only text is chat_empty; 6 code points is chat_too_long; exactly 5 is accepted. The text is trimmed, control characters other than newline are removed, and a newline is kept. Every rejection is an error frame to the sender only and does not stop the next message.",
+  "config": {"chat_enabled":true,"chat_max_length":5,"chat_rate_count":100,"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","features":["chat"]},{"type":"members"}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"   "}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"chat_empty","message":"Message is empty."}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"\u0009 \u0009"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"chat_empty","message":"Message is empty."}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"abcdef"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"chat_too_long","message":"Message is too long."}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"abcde"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"chat","memberId":"<member-id:A>","displayName":"Alice","text":"abcde","atMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":" a\u0000b\u0007c "}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"chat","memberId":"<member-id:A>","displayName":"Alice","text":"abc","atMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"a\u000Ab"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"chat","memberId":"<member-id:A>","displayName":"Alice","text":"a\nb","atMs":0}]}
+  ]
+}

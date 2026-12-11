@@ -1,0 +1,15 @@
+{
+  "name": "Chat disabled",
+  "description": "With chat_enabled false the welcome frame has no features key at all, and a chat frame is ignored like an unknown type: no error frame, no message, and no frame budget is charged.",
+  "config": {"chat_enabled":false,"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","features":"<absent>"},{"type":"members"}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"hello"}},
+    {"do":"expect_no_frames","to":"A"},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":""}},
+    {"do":"expect_no_frames","to":"A"}
+  ]
+}

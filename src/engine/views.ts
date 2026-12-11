@@ -82,13 +82,17 @@ export function welcomeFrame(
   member: MemberState,
   party: PartyState,
   serverMs: number,
+  chatEnabled = false,
 ): Record<string, unknown> {
-  return {
+  const frame: Record<string, unknown> = {
     type: "welcome",
     you: memberView(member),
     party: partySnapshot(party, serverMs),
     serverMs,
   };
+  // Additive: the reference frame has no features key at all.
+  if (chatEnabled) frame.features = ["chat"];
+  return frame;
 }
 
 export function stateFrame(

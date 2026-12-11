@@ -26,6 +26,10 @@ export const DEFAULT_CONFIG: EngineConfig = {
   presence_max_entries: 200000,
   presence_pings_per_minute: 20,
   presence_rate_limit_max_ips: 100000,
+  chat_enabled: true,
+  chat_max_length: 300,
+  chat_rate_count: 5,
+  chat_rate_window_ms: 10000,
 };
 
 const INT_KEYS = [
@@ -50,7 +54,17 @@ const INT_KEYS = [
   "presence_max_entries",
   "presence_pings_per_minute",
   "presence_rate_limit_max_ips",
+  "chat_max_length",
+  "chat_rate_count",
+  "chat_rate_window_ms",
 ] as const;
+
+/** Inclusive bounds of the chat extension settings. */
+const CHAT_RANGES: Record<string, [number, number]> = {
+  chat_max_length: [1, 2000],
+  chat_rate_count: [1, 100],
+  chat_rate_window_ms: [1000, 600000],
+};
 
 export class ConfigError extends Error {}
 
@@ -79,6 +93,18 @@ export function resolveConfig(input: Partial<EngineConfig> = {}): EngineConfig {
     config.max_queue_length = input.max_queue_length;
   } else {
     config.max_queue_length = 1 + config.max_upcoming;
+  }
+  for (const [key, [min, max]] of Object.entries(CHAT_RANGES)) {
+    const value = config[key as keyof EngineConfig];
+    if (typeof value === "number" && (value < min || value > max)) {
+      throw new ConfigError(`${key} must be between ${min} and ${max}`);
+    }
+  }
+  if (input.chat_enabled !== undefined) {
+    if (typeof input.chat_enabled !== "boolean") {
+      throw new ConfigError("chat_enabled must be a boolean");
+    }
+    config.chat_enabled = input.chat_enabled;
   }
   if (input.allowed_origins !== undefined) {
     if (

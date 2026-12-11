@@ -90,8 +90,10 @@ function recordResponse(state: RunState, name: string, body: unknown): void {
 
 export function runScenario(file: string, scenario: Scenario, overrides: Overrides): RunReport {
   const clock = new FakeClock();
+  // Chat is off by default so older scenarios keep the reference welcome
+  // frame; a scenario that sets chat_enabled overrides this.
   const engine = createEngine({
-    config: (scenario.config ?? {}) as never,
+    config: { chat_enabled: false, ...(scenario.config ?? {}) } as never,
     now: clock.now,
     random: seededRandom(seedFor(file)),
   });

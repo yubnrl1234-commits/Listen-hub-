@@ -95,6 +95,10 @@ default, a negative or zero value is accepted. Values are read once at startup.
 | public_origin | none | must parse as a bare `http(s)` origin | origin written into invite deep links |
 | port | 8000 | any integer | listen port |
 | presence_* | see compatibility table | — | out of scope: open-app counter |
+| chat_enabled | true | boolean; extension setting | room chat on or off (§12) |
+| chat_max_length | 300 | `1..2000`; extension setting | longest chat message, in Unicode code points |
+| chat_rate_count | 5 | `1..100`; extension setting | chat messages one member may send per window |
+| chat_rate_window_ms | 10000 | `1000..600000`; extension setting | length of the sliding chat window |
 
 ## 4. REST
 
@@ -208,6 +212,7 @@ Queue object: `seq`, `index`, `items`.
 | `syncQueue` | — ; replies with `queue` to the sender |
 | `report` | `positionMs` (number), `isPlaying` (bool) — logged only |
 | `control` | `action` (string, required) plus the action's fields (§7) |
+| `chat` | `text` (string) — extension only (§12) |
 
 ### Server to client
 
@@ -221,6 +226,7 @@ Queue object: `seq`, `index`, `items`.
 | `error` | `type`, `error`, `message` — sender only |
 | `bye` | `type`, `reason` (`left` or `kicked`), `message` (kick only) |
 | `activity` | `type`, `action`, `by` (display name), `detail`, `atMs` |
+| `chat` | `type`, `memberId`, `displayName`, `text`, `atMs` — extension only (§12) |
 
 Party snapshot: `code`, `createdAtMs`, `maxMembers`, `hostOnlyControl`,
 `members` (joined order), `playback`, `queue`, `serverMs`.
@@ -416,19 +422,71 @@ it, but wire compatibility needs the frames to match.
 24. Presence endpoints ignore party state entirely and are separate from this
     protocol.
 
-## 12. Proposed extension: chat (not implemented in the reference server)
+## 12. Extension: chat (implemented in listen-hub; absent from the reference server)
 
-Everything in this section is **proposed**. The reference server has no chat.
+The reference server has no chat. This section is the exact behaviour of the
+listen-hub engine, which is additive: every frame above is unchanged when the
+setting `chat_enabled` is `false`, and the extension adds nothing to REST, to
+snapshots or to the activity feed.
 
-- Client frame: `{"type":"chat","text":"..."}`.
-- Server frame: `{"type":"chat","memberId":"...","displayName":"...","text":"...","atMs":<int>}`,
-  broadcast to every connected member including the sender, in send order.
-- The `welcome` frame gains an additive `"features": ["chat"]` array. A client
-  that does not see `chat` in it must not show a chat entry point.
-- `text` is trimmed; empty after trimming is `chat_empty`; more than 300
-  characters is `chat_too_long` (truncating is not allowed).
-- Per-member limit: 5 messages per 10 seconds, on its own budget; exceeding it
-  is `chat_rate_limited`. Rejections use the existing `error` frame and do not
-  close the socket.
-- Chat is not stored and has no history: a late joiner receives only messages
-  sent after it connected, and party snapshots never include chat.
+### Settings
+
+| Setting | Default | Range | Meaning |
+|---|---|---|---|
+| `chat_enabled` | `true` | boolean | when `false` a `chat` frame is ignored like an unknown type: no error, no budget spent |
+| `chat_max_length` | `300` | `1..2000` | longest accepted message, counted in Unicode code points |
+| `chat_rate_count` | `5` | `1..100` | messages one member may send inside one window |
+| `chat_rate_window_ms` | `10000` | `1000..600000` | length of the sliding window |
+
+An invalid value is rejected at construction, like every other setting.
+
+### Client frame
+
+`{"type":"chat","text":"<string>"}`. The engine handles it in this order:
+
+1. The sender must be a connected member of the party. A frame from a socket
+   with no live membership is ignored.
+2. The normal per-member frame budget applies (`frame_rate_per_second`, §10). A
+   frame over the budget gets `error rate_limited`.
+3. The text is trimmed, then every control character except newline (`\n`) is
+   removed.
+4. Empty after that is `error chat_empty`, "Message is empty."
+5. Longer than `chat_max_length` code points is `error chat_too_long`, "Message
+   is too long.". Truncating is not allowed.
+6. The member's own limit: if `chat_rate_count` messages were already sent
+   within the last `chat_rate_window_ms`, it is `error chat_rate_limited`, "Too
+   many chat messages at once.". A rejected message never counts toward the
+   limit.
+
+Every rejection uses the existing `error` frame and goes to the sender only. The
+socket stays open.
+
+### Server frame
+
+On success every connected member of the party, the sender included, receives:
+
+```json
+{"type":"chat","memberId":"<sender id>","displayName":"<sender's current display name>","text":"<cleaned text>","atMs":<server clock now>}
+```
+
+There is no sequence number, no party state change and no `activity` frame.
+
+### Welcome frame
+
+When `chat_enabled` is true the `welcome` frame gains one additive key,
+`"features": ["chat"]`. When it is false the frame is exactly as in §6. Any
+future extension adds its own name to the array.
+
+### Storage
+
+Chat is never stored. There is no history, no backlog and no persistence: a late
+joiner receives only messages sent after its socket connected, and party
+snapshots never include chat text. The only chat data kept is the list of recent
+send times per member, used for the rate limit, and that list is part of the
+plain snapshot data.
+
+### Client guidance
+
+Show the chat user interface only when the `welcome` frame lists `"chat"` in
+`features`. A server without the key does not support chat: it ignores `chat`
+frames, so a client must not offer them there.

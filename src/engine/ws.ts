@@ -1,5 +1,6 @@
 import type { Effect, Frame, MemberState, PartyState, SocketAuth, SocketResult } from "./types.js";
 import type { Runtime } from "./runtime.js";
+import { handleChat } from "./chat.js";
 import { applyControl, type ControlContext } from "./controls.js";
 import { markConnected, removeMember, spendControlBudget, spendFrameBudget } from "./party.js";
 import {
@@ -59,7 +60,7 @@ export function wsConnect(
 
   rt.state.conns[connId] = { partyCode: party.code, memberId: member.memberId };
   markConnected(party, member, true, rt.now());
-  rt.send(connId, welcomeFrame(member, party, rt.now()));
+  rt.send(connId, welcomeFrame(member, party, rt.now(), rt.config.chat_enabled));
   rt.broadcast(party, membersFrame(party, rt.now()));
   return { ok: true, subprotocol, effects: rt.takeEffects() };
 }
@@ -122,6 +123,12 @@ export function wsMessage(rt: Runtime, connId: string, frame: unknown): Effect[]
   const kind = typeof raw.type === "string" ? raw.type : "";
   if (kind === "") return rt.takeEffects();
 
+  // A chat frame needs a connected sender and a party that has chat on; a
+  // disabled or unconnected chat frame is ignored like an unknown type.
+  if (kind === "chat" && (!rt.config.chat_enabled || !member.connected)) {
+    return rt.takeEffects();
+  }
+
   const now = rt.now();
   if (!spendFrameBudget(member, now, rt.config)) {
     rt.send(connId, errorFrame("rate_limited", "Too many messages at once."));
@@ -144,6 +151,9 @@ export function wsMessage(rt: Runtime, connId: string, frame: unknown): Effect[]
       rt.send(connId, queueFrame(party, rt.now()));
       break;
     case "report":
+      break;
+    case "chat":
+      handleChat(rt, party, member, connId, raw);
       break;
     case "control": {
       const controlMember = partyMember(party, conn.memberId)!;

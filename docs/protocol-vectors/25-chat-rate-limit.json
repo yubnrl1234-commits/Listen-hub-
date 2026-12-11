@@ -1,0 +1,22 @@
+{
+  "name": "Chat rate limit",
+  "description": "chat_rate_count is 2 per 5000 ms. Two messages pass, the third in the same instant is chat_rate_limited. At 3000 ms it is still refused because both accepted sends are inside the window. At 5000 ms both have left the window, so the next message passes: the two rejected messages were never counted.",
+  "config": {"chat_enabled":true,"chat_rate_count":2,"chat_rate_window_ms":5000,"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","features":["chat"]},{"type":"members"}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"one"}},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"two"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"chat","text":"one","atMs":0},{"type":"chat","text":"two","atMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"three"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"chat_rate_limited","message":"Too many chat messages at once."}]},
+    {"do":"advance","ms":3000},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"four"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"chat_rate_limited","message":"Too many chat messages at once."}]},
+    {"do":"advance","ms":2000},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"five"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"chat","memberId":"<member-id:A>","displayName":"Alice","text":"five","atMs":5000}]}
+  ]
+}
