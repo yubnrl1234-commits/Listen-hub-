@@ -1,0 +1,39 @@
+name = "listen-hub"
+main = "src/adapters/cloudflare/worker.ts"
+compatibility_date = "2026-12-01"
+
+[durable_objects]
+bindings = [
+  { name = "PARTY", class_name = "PartyRoom" },
+  { name = "IP_LIMITER", class_name = "IpLimiter" },
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PartyRoom", "IpLimiter"]
+
+[vars]
+# Every setting is optional; an invalid value logs a warning and keeps the
+# default. Names and defaults match the Node adapter.
+# JAM_MAX_MEMBERS = "5"
+# JAM_STATE_HEARTBEAT_MS = "5000"
+# JAM_PLAY_LEAD_MS = "350"
+# JAM_DISCONNECT_GRACE_MS = "45000"
+# JAM_EMPTY_PARTY_TTL_MS = "120000"
+# JAM_PARTY_MAX_AGE_MS = "43200000"
+# JAM_CONTROL_RATE_PER_SECOND = "25"
+# JAM_FRAME_RATE_PER_SECOND = "30"
+# JAM_MAX_UPCOMING_QUEUE = "25"
+# JAM_MAX_QUEUE_LENGTH = "26"
+# JAM_MAX_PARTIES = "50"
+# JAM_CREATE_RATE_PER_MINUTE = "2"
+# JAM_RATE_LIMIT_MAX_ENTRIES = "10000"
+# JAM_REQUEST_MAX_BYTES = "16384"
+# JAM_WEBSOCKET_MAX_BYTES = "16384"
+# JAM_CONNECTION_IDLE_MS = "900000"
+# JAM_ALLOWED_ORIGINS = "https://app.example.org"
+# JAM_PUBLIC_ORIGIN = "https://listen-hub.example.workers.dev"
+# JAM_CHAT_ENABLED = "true"
+# JAM_CHAT_MAX_LENGTH = "300"
+# JAM_CHAT_RATE_COUNT = "5"
+# JAM_CHAT_RATE_WINDOW_MS = "10000"
