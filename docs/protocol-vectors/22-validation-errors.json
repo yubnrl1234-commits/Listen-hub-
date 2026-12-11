@@ -1,7 +1,7 @@
 {
   "name": "Request validation errors",
   "description": "Identity fields are trimmed and range-checked; broken JSON and extra JSON values are invalid_json; missing and bad tokens are 401; unknown codes are 404 on every endpoint.",
-  "config": {},
+  "config": {"create_rate_per_minute":1000},
   "clock": "fake, starts at 0 ms, advanced by steps",
   "steps": [
     {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"   ","deviceId":"d","displayName":"x"},"expect":{"status":422,"body":{"error":"validation_error","message":"userId must be between 1 and 128 characters"}}},

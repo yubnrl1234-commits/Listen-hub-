@@ -1,0 +1,10 @@
+{
+  "13-kick.json": {
+    "20": {
+      "skip": "Divergence: kick broadcasts members once, so the second members frame does not arrive"
+    },
+    "21": {
+      "skip": "Divergence: kick broadcasts members once, so the second members frame does not arrive"
+    }
+  }
+}

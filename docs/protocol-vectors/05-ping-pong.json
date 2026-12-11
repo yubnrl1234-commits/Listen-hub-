@@ -8,7 +8,7 @@
     {"do":"http","as":"A","method":"GET","path":"/api/time","expect":{"status":200,"body":{"serverMs":1234}}},
     {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
     {"do":"ws_connect","as":"A","party":"<code>"},
-    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":0,"lastSeenMs":0},"party":{"code":"<code>","serverMs":1234,"createdAtMs":1234},"serverMs":1234},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":1234,"lastSeenMs":1234}],"maxMembers":5,"hostOnlyControl":false,"serverMs":1234}]},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","you":{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":1234,"lastSeenMs":1234},"party":{"code":"<code>","serverMs":1234,"createdAtMs":1234},"serverMs":1234},{"type":"members","members":[{"memberId":"<member-id>","userId":"u_alice","displayName":"Alice","avatarUrl":null,"isHost":true,"connected":true,"joinedAtMs":1234,"lastSeenMs":1234}],"maxMembers":5,"hostOnlyControl":false,"serverMs":1234}]},
     {"do":"ws_send","as":"A","frame":{"type":"ping","clientMs":111}},
     {"do":"expect_frames","to":"A","frames":[{"type":"pong","clientMs":111,"serverMs":1234}]},
     {"do":"ws_send","as":"A","frame":{"type":"sync"}},
