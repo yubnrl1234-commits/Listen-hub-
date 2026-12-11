@@ -1,6 +1,6 @@
 # Divergences from the reference server
 
-These are the four wire-compatible fixes the engine makes on purpose. Every
+These are the five wire-compatible fixes the engine makes on purpose. Every
 other behaviour, including all 24 "Known quirks" items, is copied exactly.
 
 ## 1. Host promotion order
@@ -60,3 +60,21 @@ create up to 5 parties per minute".
 number to users.
 
 **Vectors:** no scenario reaches the creation limit, so no override is needed.
+
+## 5. Member order for equal `joinedAtMs`
+
+**Reference behaviour:** `Party.ToWire` sorts members by `joinedAtMs`, and the
+`membersFrame` builder iterates a Go hash map. For equal timestamps the order is
+undefined and can differ between runs.
+
+**New behaviour:** members keep join order, and equal timestamps keep insertion
+order. The result is deterministic.
+
+**Why:** clients render the member list in the given order, and a list that
+changes between runs is hard to test and confusing to users. The wire format
+cannot tell the difference.
+
+**Vectors:** most scenarios join every member at the same clock reading (`0`),
+and their expected `members` frames already list members in insertion order.
+The engine matches that order, so `test/vector-overrides.json` needs no line for
+this divergence.
