@@ -47,7 +47,7 @@ node scripts/live-check.mjs https://YOUR-HUB-ADDRESS
 Expected output for a hub that works:
 
 ```
-PASS health: GET /healthz returned ok
+PASS health: GET /healthz returned ok, serverMs 1234 then 3235 after 2 s
 PASS create: party ABC123 created for member A
 PASS connect A: welcome received, features ["chat"]
 PASS join B: both sockets received a members frame with 2 members
@@ -60,9 +60,11 @@ PASS leave B: the party no longer accepts the old member token (401)
 PASS live check: the hub is working
 ```
 
-The code and the round-trip time change from run to run. Each wait gives up
-after 10 seconds, and the first failure exits with code 1. Tokens are never
-printed. A hub can print one `NOTE` line after the leave step, because a party
+The code, the clock values and the round-trip time change from run to run. The
+script asks `/healthz` twice, 2 seconds apart, and prints both `serverMs`
+values. If they are equal, it prints a `WARN` line but keeps going. Each wait
+gives up after 10 seconds, and the first failure exits with code 1. Tokens are
+never printed. A hub can print one `NOTE` line after the leave step, because a party
 that lost its last member is kept for `empty_party_ttl_ms` (120 s by default)
 and a new join can still succeed in that time.
 

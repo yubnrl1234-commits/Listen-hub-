@@ -41,6 +41,10 @@ function note(text) {
   console.log(`NOTE ${text}`);
 }
 
+function warn(text) {
+  console.log(`WARN ${text}`);
+}
+
 function fail(step, reason) {
   console.log(`FAIL ${step}: ${reason}`);
   process.exit(1);
@@ -173,12 +177,26 @@ function connect(code, token) {
 const sockets = [];
 
 async function main() {
-  // 1. health
-  const health = await request("GET", "/healthz");
-  if (health.status !== 200 || health.json?.ok !== true) {
-    fail("health", `GET /healthz returned ${health.status} ${health.text.slice(0, 80)}`);
+  // 1. health, twice 2 s apart, so the server clock shows that it moves
+  const firstHealth = await request("GET", "/healthz");
+  if (firstHealth.status !== 200 || firstHealth.json?.ok !== true) {
+    fail("health", `GET /healthz returned ${firstHealth.status} ${firstHealth.text.slice(0, 80)}`);
   }
-  pass("health", "GET /healthz returned ok");
+  const firstMs = firstHealth.json.serverMs;
+  await new Promise((wake) => setTimeout(wake, 2000));
+  const secondHealth = await request("GET", "/healthz");
+  if (secondHealth.status !== 200 || secondHealth.json?.ok !== true) {
+    fail("health", `the second GET /healthz returned ${secondHealth.status} ${secondHealth.text.slice(0, 80)}`);
+  }
+  const secondMs = secondHealth.json.serverMs;
+  if (typeof firstMs !== "number" || typeof secondMs !== "number") {
+    fail("health", `serverMs is not a number: ${JSON.stringify([firstMs, secondMs])}`);
+  }
+  if (firstMs === secondMs) {
+    warn(`serverMs was ${firstMs} on both calls, so the server clock did not move in 2 s`);
+  } else {
+    pass("health", `GET /healthz returned ok, serverMs ${firstMs} then ${secondMs} after 2 s`);
+  }
 
   // 2. create a party
   const created = await request("POST", "/api/parties", IDENTITY_A);
