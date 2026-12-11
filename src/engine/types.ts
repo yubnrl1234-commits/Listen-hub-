@@ -81,6 +81,8 @@ export interface MemberState {
   controlBudgetAtMs: number;
   frameBudget: number;
   frameBudgetAtMs: number;
+  /** Server times of recent chat messages, newest last. Never message text. */
+  chatSends: number[];
 }
 
 export interface PartyState {
@@ -140,6 +142,11 @@ export interface EngineConfig {
   presence_max_entries: number;
   presence_pings_per_minute: number;
   presence_rate_limit_max_ips: number;
+  /** Extension settings: room chat, absent from the reference server. */
+  chat_enabled: boolean;
+  chat_max_length: number;
+  chat_rate_count: number;
+  chat_rate_window_ms: number;
 }
 
 /** The per-IP creation limit. Swap in a durable implementation if needed. */

@@ -1,0 +1,20 @@
+{
+  "name": "Chat reaches every connected member",
+  "description": "With chat on, the welcome frame lists features [\"chat\"]. Alice sends one message: she and Bob both receive it once, with her member id, her current display name, the cleaned text and the server clock. No sequence number and no activity frame.",
+  "config": {"chat_enabled":true,"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"code":"<code>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","features":["chat"]},{"type":"members"}]},
+    {"do":"ws_connect","as":"B","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"members"}]},
+    {"do":"expect_frames","to":"B","frames":[{"type":"welcome","features":["chat"]},{"type":"members"}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"Hello everyone"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"chat","memberId":"<member-id:A>","displayName":"Alice","text":"Hello everyone","atMs":0}]},
+    {"do":"expect_frames","to":"B","frames":[{"type":"chat","memberId":"<member-id:A>","displayName":"Alice","text":"Hello everyone","atMs":0}]},
+    {"do":"expect_no_frames","to":"A"},
+    {"do":"expect_no_frames","to":"B"}
+  ]
+}

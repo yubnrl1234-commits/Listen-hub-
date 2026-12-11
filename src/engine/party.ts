@@ -99,6 +99,7 @@ export function joinParty(
     controlBudgetAtMs: nowMs,
     frameBudget: config.frame_rate_per_second,
     frameBudgetAtMs: nowMs,
+    chatSends: [],
   };
   party.members.push(member);
   refreshEmptiness(party, nowMs);

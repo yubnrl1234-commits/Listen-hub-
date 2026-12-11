@@ -78,6 +78,8 @@ export function matches(actual: unknown, expected: unknown, ctx: MatchContext): 
     if (actual === null || typeof actual !== "object" || Array.isArray(actual)) return false;
     const record = actual as Record<string, unknown>;
     return Object.entries(expected as Record<string, unknown>).every(([key, item]) => {
+      // "<absent>" asserts that the key is not present at all.
+      if (item === "<absent>") return !(key in record);
       if (!(key in record)) return false;
       return matches(record[key], item, ctx);
     });

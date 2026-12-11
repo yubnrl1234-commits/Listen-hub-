@@ -1,0 +1,20 @@
+{
+  "name": "Chat with a disconnected member",
+  "description": "Bob closes his socket, so Alice sees him as disconnected. Alice's next message reaches only her. Bob has no socket, so he receives nothing and cannot send; the membership survives until the grace sweep.",
+  "config": {"chat_enabled":true,"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"code":"<code>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","features":["chat"]},{"type":"members"}]},
+    {"do":"ws_connect","as":"B","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"members"}]},
+    {"do":"expect_frames","to":"B","frames":[{"type":"welcome","features":["chat"]},{"type":"members"}]},
+    {"do":"ws_close","as":"B"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"members"}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"Still here"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"chat","memberId":"<member-id:A>","displayName":"Alice","text":"Still here","atMs":0}]},
+    {"do":"expect_no_frames","to":"A"}
+  ]
+}
