@@ -9,10 +9,15 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "tsc"
+    "build": "tsc",
+    "start": "node dist/adapters/node/server.js"
+  },
+  "dependencies": {
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
+    "@types/ws": "^8.18.2",
     "typescript": "^5.4.0",
     "vitest": "^1.6.0"
   }

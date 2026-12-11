@@ -3,14 +3,28 @@
 A relay server for temporary rooms. Each room carries chat and shared playback
 state. Nothing is stored.
 
-Status: early development
+Status: engine, Node adapter and a protocol test runner. Early development.
 
-## Planned layout
+## Layout
 
 - `src/engine` — room logic as pure code, with no platform APIs
-- `src/adapters/node` — Node WebSocket server for self-hosting
-- `src/adapters/cloudflare` — Cloudflare Durable Object adapter
+- `src/adapters/node` — Node HTTP and WebSocket server for self-hosting
+- `src/adapters/cloudflare` — Cloudflare Durable Object adapter (planned)
 - `docs/PROTOCOL.md` — room protocol
+- `docs/protocol-vectors` — protocol scenarios and their expected frames
+- `test` — unit tests and the vector runner
+
+## Self-hosting
+
+The Node adapter runs the hub with `npm start`. It needs Node.js 18 or newer.
+See [src/adapters/node/README.md](src/adapters/node/README.md) for the run
+steps, the environment-variable table, proxy notes and a Termux note.
+
+```sh
+npm ci
+npm run build
+npm start
+```
 
 ## Development
 
@@ -18,4 +32,5 @@ Status: early development
 npm install
 npm test
 npm run typecheck
+npm run build
 ```
