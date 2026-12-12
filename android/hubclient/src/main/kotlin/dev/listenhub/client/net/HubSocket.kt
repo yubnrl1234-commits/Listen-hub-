@@ -54,9 +54,8 @@ public class OkHttpHubSocket(private val client: OkHttpClient) : HubSocket {
     private var webSocket: WebSocket? = null
 
     override fun connect(url: String, token: String, listener: HubSocket.Listener) {
-        // TODO(android-client-clock): this PR sends no application pings and does
-        // not correct the clock offset. The next PR, android-client-clock, adds the
-        // ping/pong loop, the offset and drift estimate and latency reporting here.
+        // Application pings and the clock estimate live in dev.listenhub.client.clock;
+        // PingScheduler sends the frames and ClockSync reads the pongs.
         val request = Request.Builder()
             .url(url)
             .header("Authorization", "Bearer $token")

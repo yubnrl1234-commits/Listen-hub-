@@ -1,5 +1,9 @@
 package dev.listenhub.client.session
 
+import dev.listenhub.client.clock.ClockSync
+import dev.listenhub.client.clock.LatencyLevel
+import dev.listenhub.client.clock.PingScheduler
+import dev.listenhub.client.clock.levelFor
 import dev.listenhub.client.net.ApiResult
 import dev.listenhub.client.net.HubApi
 import dev.listenhub.client.net.HubSocket
@@ -14,6 +18,10 @@ import dev.listenhub.client.protocol.Queue
 import dev.listenhub.client.protocol.ServerFrame
 import dev.listenhub.client.protocol.Track
 import dev.listenhub.client.protocol.decodeServerFrame
+import dev.listenhub.client.playback.DriftController
+import dev.listenhub.client.playback.PlaybackAdvice
+import dev.listenhub.client.playback.PlayerPort
+import dev.listenhub.client.playback.Playhead
 import java.util.UUID
 import kotlin.math.min
 import kotlin.random.Random
@@ -32,6 +40,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /**
  * Owns one party membership: the REST credentials, the socket, the party state
@@ -48,6 +58,7 @@ public class PartySession(
     private val retryDelay: (attempt: Int) -> Long = { attempt -> defaultRetryDelay(attempt) },
     private val chatMaxLength: Int = DEFAULT_CHAT_MAX_LENGTH,
     private val disconnectGraceMs: Long = DEFAULT_DISCONNECT_GRACE_MS,
+    private val pingDelay: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val _connection = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     public val connection: StateFlow<ConnectionState> = _connection.asStateFlow()
@@ -73,6 +84,15 @@ public class PartySession(
     )
     public val events: SharedFlow<SessionEvent> = _events.asSharedFlow()
 
+    private val _latencyMs = MutableStateFlow<Long?>(null)
+    public val latencyMs: StateFlow<Long?> = _latencyMs.asStateFlow()
+
+    private val _latencyLevel = MutableStateFlow(LatencyLevel.Disconnected)
+    public val latencyLevel: StateFlow<LatencyLevel> = _latencyLevel.asStateFlow()
+
+    private val _clockSynced = MutableStateFlow(false)
+    public val clockSynced: StateFlow<Boolean> = _clockSynced.asStateFlow()
+
     public var you: Member? = null
         private set
     public var partyCode: String = ""
@@ -86,6 +106,17 @@ public class PartySession(
     private var reconnectAttempt: Int = 0
     private var lastSeq: Long = -1
     private var lastQueueSeq: Long = -1
+
+    private val clock = ClockSync(timeSource)
+    private val playhead = Playhead(clock)
+    private val driftController = DriftController()
+    private val pings = PingScheduler(
+        scope = scope,
+        clockSync = clock,
+        send = { text -> socket?.send(text) ?: false },
+        isConnected = { _connection.value is ConnectionState.Connected },
+        delayMs = pingDelay,
+    )
 
     @Volatile private var endState: String? = null
     private val stateLock = Any()
@@ -142,6 +173,22 @@ public class PartySession(
     public fun setTrack(track: Track, positionMs: Long? = null, isPlaying: Boolean? = null): SendResult =
         control(ControlAction.SetTrack(track, positionMs, isPlaying))
 
+    /** The playhead of the shared state, or null before the first playback state or clock reference. */
+    public fun playheadPositionMs(): Long? = playhead.positionNowMs()
+
+    /** Advice for a local player. Returns None until a playback state and a clock reference exist. */
+    public fun adviceFor(player: PlayerPort): PlaybackAdvice {
+        val playback = playhead.snapshot() ?: return PlaybackAdvice.None
+        val target = playhead.positionNowMs() ?: return PlaybackAdvice.None
+        return driftController.advise(
+            playerPositionMs = player.positionMs(),
+            playerIsPlaying = player.isPlaying(),
+            targetPositionMs = target,
+            targetIsPlaying = playback.isPlaying,
+            nowMs = clock.nowMs(),
+        )
+    }
+
     /** Sends chat text, or says why it did not. The server stays the authority on chat. */
     public fun sendChat(text: String): ChatResult {
         if ("chat" !in _features.value) return ChatResult.ChatUnavailable
@@ -185,18 +232,22 @@ public class PartySession(
         val address = address ?: return
         val socket = socketFactory.create()
         this.socket = socket
-        _connection.value = ConnectionState.Connecting
+        updateConnection(ConnectionState.Connecting)
         socket.connect(address.webSocketUrl(partyCode), token, SocketListener())
     }
 
     private fun onSocketOpened() {
         reconnectAttempt = 0
-        if (!isClosed) _connection.value = ConnectionState.Connected
+        if (!isClosed) updateConnection(ConnectionState.Connected)
     }
 
     private fun onSocketLost() {
         if (isClosed) return
         socket = null
+        // The path may have changed: drop the old samples and start a new burst.
+        clock.reset()
+        pings.stop()
+        refreshClock()
         scheduleReconnect()
     }
 
@@ -210,7 +261,7 @@ public class PartySession(
                     end("disconnect grace passed")
                     return@launch
                 }
-                _connection.value = ConnectionState.Reconnecting(attempt)
+                updateConnection(ConnectionState.Reconnecting(attempt))
                 delay(retryDelay(attempt))
                 val address = address ?: return@launch
                 val identity = identity ?: return@launch
@@ -247,7 +298,18 @@ public class PartySession(
         reconnectJob = null
         socket?.close(NORMAL_CLOSE, reason)
         socket = null
-        _connection.value = ConnectionState.Closed(reason)
+        updateConnection(ConnectionState.Closed(reason))
+    }
+
+    private fun updateConnection(state: ConnectionState) {
+        _connection.value = state
+        _latencyLevel.value = levelFor(clock.latencyMs, state is ConnectionState.Connected)
+    }
+
+    private fun refreshClock() {
+        _latencyMs.value = clock.latencyMs
+        _latencyLevel.value = levelFor(clock.latencyMs, _connection.value is ConnectionState.Connected)
+        _clockSynced.value = clock.isSynced
     }
 
     private fun handle(text: String) {
@@ -259,7 +321,12 @@ public class PartySession(
                 applyPlayback(frame.party.playback)
                 applyQueue(frame.party.queue)
                 reconnectAttempt = 0
-                if (!isClosed) _connection.value = ConnectionState.Connected
+                if (!isClosed) {
+                    updateConnection(ConnectionState.Connected)
+                    clock.onWelcome(frame.serverMs)
+                    refreshClock()
+                    pings.start()
+                }
             }
             is ServerFrame.Members -> _members.value = frame.members
             is ServerFrame.State -> applyPlayback(frame.playback)
@@ -271,8 +338,13 @@ public class PartySession(
                 emit(SessionEvent.Bye(frame.reason, frame.message))
                 end(frame.reason)
             }
-            // TODO(android-client-clock): estimate the clock offset from pong here.
-            is ServerFrame.Pong -> Unit
+            is ServerFrame.Pong -> {
+                val sent = (frame.clientMs as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
+                if (sent != null) {
+                    pings.onPong(sent, frame.serverMs)
+                    refreshClock()
+                }
+            }
             is ServerFrame.Unknown -> Unit
         }
     }
@@ -282,6 +354,7 @@ public class PartySession(
             if (playback.seq <= lastSeq) return
             lastSeq = playback.seq
             _playback.value = playback
+            playhead.update(playback)
         }
         if (playback.queueSeq != _queue.value.seq) socket?.send(ClientFrame.SyncQueue.encode())
     }

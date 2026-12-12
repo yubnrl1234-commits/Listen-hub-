@@ -43,7 +43,24 @@ answers by following the vectors. Each answer is listed so it can be confirmed.
    the authority; a server with a smaller limit answers `chat_too_long`. Is a
    limit field planned?
 
-9. **Wildcard sample frames.** The vector files use subset matching, so many
+9. **Offset sign.** The spec gives the server clock but not an offset
+   convention. `ClockSync.offsetMs` is `serverMs - localMonotonicMs`, so
+   `serverNowMs() = localNowMs + offsetMs`. Confirm that a negative offset on a
+   server whose clock is behind the client is acceptable.
+
+10. **Pong `clientMs`.** §6 says `clientMs` is any JSON value echoed unchanged.
+    The scheduler sends a number, the local monotonic time in milliseconds. Will
+    every server keep the JSON type and value as sent?
+
+11. **Latency median with an even count.** The latency uses the last five
+    round-trip times, so the median is always the middle one. `medianOf` returns
+    the lower middle value for an even count if that ever changes.
+
+12. **Rough start before the first pong.** Before any pong the client uses
+    `welcome.serverMs` as the reference and reports `clockSynced = false`. Is a
+    separate field or a documented tolerance expected?
+
+13. **Wildcard sample frames.** The vector files use subset matching, so many
    `expect_frames` entries hold only `type` and a few keys. Those cannot be
    parsed as complete frames. The vector test decodes only full frames and
    lists the partial ones as skipped. No protocol change is implied.
