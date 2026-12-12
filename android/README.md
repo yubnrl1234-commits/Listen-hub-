@@ -3,13 +3,16 @@
 A pure Kotlin/JVM client library for the hub protocol. It has no Android
 imports, so the code can later be copied into an Android app unchanged.
 
-Status: under construction. Only the protocol models and the frame codec exist.
+Status: under construction. The protocol models, the frame codec, the clock and
+playback helpers, the REST and socket layer, the session and the server pool
+exist. See [app/README.md](app/README.md) for the Android test app that uses
+them.
 
 ## Layout
 
 ```
 android/
-  settings.gradle.kts        Gradle settings, one module
+  settings.gradle.kts        Gradle settings, two modules (:hubclient, :app)
   build.gradle.kts           root build, plugins only
   gradle/libs.versions.toml  version catalog
   hubclient/                 Kotlin JVM library, package dev.listenhub.client
@@ -146,3 +149,22 @@ task sets that directory itself.
 
 The toolchain is JDK 17. Gradle downloads its own distribution through the
 wrapper on the first run.
+
+## Android test app
+
+`:app` is a small Android app that exercises the whole library: the server pool
+with fallback, create and join, members, chat, a fake player that follows the
+drift advice, and a live latency badge. It is a test harness, not a product.
+
+```sh
+cd android
+ANDROID_HOME=/path/to/sdk ./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+The debug APK is `android/app/build/outputs/apk/debug/app-debug.apk`. The
+workflow `android-app.yml` uploads it as the artifact `listen-hub-test-apk` and
+replaces the asset in the `android-test-latest` pre-release on a push to `main`.
+The screens, the install steps, the three ways to test and the manual checklist
+are in [app/README.md](app/README.md).
+
+`:app` needs the Android SDK with platform 37.2. The library module does not.

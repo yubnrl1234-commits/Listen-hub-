@@ -74,8 +74,14 @@ leaver's own socket.
 ## Android client
 
 [android/](android/) holds a Kotlin/JVM client library for the protocol. It has
-no Android imports, so it can later be copied into an Android app. It is under
-construction: only the protocol models and the frame codec exist so far.
+no Android imports, so it can later be copied into an Android app.
+
+[android/app](android/app/) is a small Android test app that exercises the
+library: server pool with fallback, create and join, members, chat, a fake
+player that follows the drift advice, and a latency badge. See
+[android/app/README.md](android/app/README.md) for the screens, the install
+steps and a manual test checklist. A debug APK is published as the
+pre-release `android-test-latest`.
 
 ## Development
 

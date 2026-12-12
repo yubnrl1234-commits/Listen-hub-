@@ -94,6 +94,14 @@ public class PartySession(
     private val _clockSynced = MutableStateFlow(false)
     public val clockSynced: StateFlow<Boolean> = _clockSynced.asStateFlow()
 
+    /** The current clock offset estimate, for a diagnostic readout. Null until the first estimate. */
+    private val _offsetMs = MutableStateFlow<Long?>(null)
+    public val offsetMs: StateFlow<Long?> = _offsetMs.asStateFlow()
+
+    /** The round-trip time of the best clock sample, for a diagnostic readout. */
+    private val _roundTripMs = MutableStateFlow<Long?>(null)
+    public val roundTripMs: StateFlow<Long?> = _roundTripMs.asStateFlow()
+
     public var you: Member? = null
         private set
     public var partyCode: String = ""
@@ -325,6 +333,8 @@ public class PartySession(
         _latencyMs.value = clock.latencyMs
         _latencyLevel.value = levelFor(clock.latencyMs, _connection.value is ConnectionState.Connected)
         _clockSynced.value = clock.isSynced
+        _offsetMs.value = clock.offsetMs
+        _roundTripMs.value = clock.roundTripMs
     }
 
     private fun handle(text: String) {

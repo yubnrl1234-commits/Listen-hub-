@@ -1,0 +1,52 @@
+name: Android test app
+
+on:
+  pull_request:
+    paths:
+      - "android/**"
+  push:
+    branches:
+      - main
+    paths:
+      - "android/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Test and build
+        working-directory: android
+        run: ./gradlew :hubclient:test :app:testDebugUnitTest :app:assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: listen-hub-test-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+
+      - name: Publish the test APK to the pre-release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cp android/app/build/outputs/apk/debug/app-debug.apk listen-hub-test.apk
+          gh release view android-test-latest >/dev/null 2>&1 || \
+            gh release create android-test-latest --prerelease \
+              --title "Android test app" \
+              --notes "Debug test APK built from ${GITHUB_SHA}."
+          gh release upload android-test-latest listen-hub-test.apk --clobber
