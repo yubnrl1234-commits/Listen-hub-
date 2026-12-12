@@ -71,6 +71,12 @@ and a new join can still succeed in that time.
 The ping/pong runs just before the leave step, because leaving detaches the
 leaver's own socket.
 
+## Android client
+
+[android/](android/) holds a Kotlin/JVM client library for the protocol. It has
+no Android imports, so it can later be copied into an Android app. It is under
+construction: only the protocol models and the frame codec exist so far.
+
 ## Development
 
 ```sh
