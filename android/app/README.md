@@ -1,0 +1,114 @@
+# android test app
+
+A small Android app that exercises the whole `hubclient` library. It is a test
+harness, not a product: plain screens, no audio, no styling beyond Material 3.
+
+What it covers: the server pool with fallback, create and join, members, chat,
+a fake player that follows the drift advice, and a live latency badge.
+
+## Build and install
+
+```sh
+cd android
+ANDROID_HOME=/path/to/sdk ./gradlew :app:assembleDebug
+```
+
+The APK is `android/app/build/outputs/apk/debug/app-debug.apk`. It is signed
+with the default debug key, which is enough to sideload it.
+
+To install from the pre-release page:
+
+1. Open the pre-release page tagged `android-test-latest` in the phone's
+   browser.
+2. Download `listen-hub-test.apk`.
+3. Allow installs from the browser or the file manager when the phone asks.
+4. Open the file and install it.
+
+The workflow `android-app.yml` uploads the APK as the artifact
+`listen-hub-test-apk` on every run (14 days), and replaces the asset in the
+`android-test-latest` pre-release on a push to `main` and on a manual run.
+
+## Screens
+
+### Servers (start screen)
+
+- A list of servers: label, address, a dot in the latency colour (gray for
+  unknown or down, green under 100 ms, amber up to 250 ms, red above), the
+  latency in ms or the reason the server is down, and an enable switch.
+- The best server is marked `best`.
+- `Add server` opens a dialog with a label and an address. The address is
+  checked with `ServerAddress`, so only `http://` and `https://` are accepted.
+- `↑` and `↓` change the preference order. `⋯` removes a server.
+- Pull down the list or press `Refresh` to probe the servers again. The pool
+  also probes on start and when the network changes.
+- When the list has an `http://` server, a line says: plain HTTP: use only on a
+  trusted local network.
+- Below the list: the display name (saved on the device, default `Tester`), the
+  `Create party on the best server` button, and a join section with a party code
+  or invite link and an optional server address (default: the best server).
+  After a create, the message says which server answered and which servers were
+  tried first. After a join, the code and the server come from the invite link
+  when the text is a link.
+
+### Party
+
+- The top bar shows the party code, the server label, the connection state
+  (`Connected`, `Connecting`, `Reconnecting n`, `Closed: reason`) and the latency
+  badge.
+- `Members`: names, the host marker, connected or offline, `(you)`. The host
+  sees a `Kick` button on other members.
+- `Chat`: shown only when the server lists the `chat` feature; otherwise the
+  screen says so. Newest message is at the bottom and the list follows it. The
+  server's chat error frames appear as a short snackbar.
+- `Playback`: track id and title fields, `Play` and `Pause`, `Previous`, `Next`,
+  `-10 s` and `+10 s`. The readout shows the server playhead, the fake player
+  position, the drift in ms, the current advice, `clockSynced`, the clock offset
+  and the round trip. The fake player moves with real time and applies `Nudge`
+  and `Seek` advice twice a second, so the drift shrinks while you watch.
+- `Log`: the last 100 events (activity frames, errors, bye).
+- `Leave` leaves at once. The back button asks first.
+
+The session lives in the party screen's ViewModel, so a rotation keeps it. The
+app adds no foreground service. When the session closes, a banner names the
+reason and offers a button back to the Servers screen.
+
+## Three ways to test
+
+1. **A hosted hub.** Add its `https://` address and join or create a party.
+2. **A hub on the same network.** Run the hub on a computer or in Termux, find
+   the phone's LAN address of that machine (for example `192.168.1.10`), and add
+   `http://192.168.1.10:8000`. Debug builds allow plain HTTP. Both devices must
+   be on the same network.
+3. **A server you start yourself on the phone.** Run the hub in Termux on the
+   phone and use `http://127.0.0.1:8000` in the app.
+
+## Manual test checklist
+
+- [ ] Create a party on phone A; the message names the server, and the fallback
+      message appears when a server was skipped.
+- [ ] Join that code on phone B; both members are listed, the host is marked.
+- [ ] Send chat from A and from B; both see both messages.
+- [ ] Play and pause from the host; the other phone follows.
+- [ ] Seek on the host; the other phone's drift readout converges.
+- [ ] Turn on airplane mode on B for 10 seconds; B shows `Reconnecting n` and
+      then `Connected` again.
+- [ ] Kill the best server and press Create again; the party is created on the
+      next server and the message lists the failed one.
+- [ ] Leave a party; the session ends and the Servers screen returns.
+
+## Tests
+
+```sh
+cd android
+./gradlew :app:testDebugUnitTest
+```
+
+The JVM tests use fakes for the pool and the session: state to UI mapping, chat
+gating by feature, badge colour mapping, invite links, and the fake player
+applying advice. There are no instrumented tests.
+
+## Limits
+
+- No audio. The player is a position counter.
+- No history. Chat and the log live in memory and are lost on restart.
+- Settings kept on the device: the server list and the display name only.

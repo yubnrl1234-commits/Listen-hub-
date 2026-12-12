@@ -1,0 +1,39 @@
+package dev.listenhub.app.data
+
+import dev.listenhub.client.clock.LatencyLevel
+import dev.listenhub.client.net.ServerAddress
+
+/** The four dot colours of the design: gray, green, amber, red. */
+enum class BadgeTone { Gray, Green, Amber, Red }
+
+/** Maps a latency level to a tone. Unknown or down is gray. */
+fun toneFor(level: LatencyLevel): BadgeTone = when (level) {
+    LatencyLevel.Disconnected -> BadgeTone.Gray
+    LatencyLevel.Good -> BadgeTone.Green
+    LatencyLevel.Fair -> BadgeTone.Amber
+    LatencyLevel.Poor -> BadgeTone.Red
+}
+
+/** One row of the Servers screen, ready to draw. */
+data class ServerRow(
+    val address: ServerAddress,
+    val label: String,
+    val addressText: String,
+    val enabled: Boolean,
+    val isBest: Boolean,
+    val tone: BadgeTone,
+    val detail: String,
+)
+
+/** The whole Servers screen state. */
+data class ServersUiState(
+    val servers: List<ServerRow> = emptyList(),
+    val best: String? = null,
+    val displayName: String = "Tester",
+    val refreshing: Boolean = false,
+    val busy: Boolean = false,
+    val message: String? = null,
+    val plainHttpNote: Boolean = false,
+) {
+    val isEmpty: Boolean get() = servers.isEmpty()
+}
