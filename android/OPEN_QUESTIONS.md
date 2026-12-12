@@ -64,3 +64,27 @@ answers by following the vectors. Each answer is listed so it can be confirmed.
    `expect_frames` entries hold only `type` and a few keys. Those cannot be
    parsed as complete frames. The vector test decodes only full frames and
    lists the partial ones as skipped. No protocol change is implied.
+
+14. **Health endpoint under a base path.** §4 lists `GET /healthz` at the root.
+   The pool calls it under the server address the user typed, so a hub at
+   `https://host/listen` is probed at `https://host/listen/healthz`. Is that
+   path kept by the reverse proxy, or is the endpoint always at the origin
+   root?
+
+15. **Healthy body.** The pool treats a `200` as healthy only when the body has
+   `"ok": true`, as §4 shows. Is any other body accepted as healthy?
+
+16. **Probe timing.** The spec defines no probe. The pool sends three requests
+   over one connection, drops the first timing (connection setup) and uses the
+   smaller of the two warm timings. Confirm that this matches how the servers
+   measure a healthy round trip.
+
+17. **Wake-up of a sleeping host.** A free-tier host can sleep. The pool retries
+   once after 3 s when the first health request times out, and that wake-up
+   request is never a latency sample. Is a wake-up request the right signal, or
+   does the server need a different path to start?
+
+18. **`server_full` and `code_exhausted` on create.** Both are `503` and the
+   protocol calls them errors, not client mistakes. The pool treats every 5xx
+   as a server failure and tries the next server, so a full server does not
+   block creation on another one. Confirm that this is intended.

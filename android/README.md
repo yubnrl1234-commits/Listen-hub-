@@ -75,6 +75,54 @@ val ticker = launch {
 The library never starts, stops or seeks audio itself. `PlayerPort` only reads
 the player's position and play state.
 
+## Server pool
+
+`ServerPool` keeps the user's list of servers that speak the same protocol,
+probes their `GET /healthz` endpoint and creates a party on the best one.
+
+A room lives on exactly one server. The pool falls back to another server only
+when it creates a new room. Joining always uses the address from the invite.
+
+```kotlin
+val store = InMemoryServerListStore(listOf(
+    ServerEntry(ServerAddress.parse("https://hub.example.test"), "Home"),
+    ServerEntry(ServerAddress.parse("https://backup.example.test"), "Backup"),
+))
+val pool = ServerPool(scope, store, HubApi())
+
+pool.refresh()
+
+pool.servers.collect { list ->
+    // A settings screen: the entry, its status and a LatencyLevel badge.
+    list.forEach { screenRow(it.entry.label, it.status, it.level) }
+}
+
+when (val result = pool.createParty("Alice")) {
+    is PoolCreateResult.Created -> useSession(result.session, result.entry)
+    is PoolCreateResult.ClientError -> showError(result.error.message)
+    is PoolCreateResult.AllServersFailed -> showUnreachable(result.reasons)
+}
+```
+
+- `best: StateFlow<ServerEntry?>` is the server the pool would use now.
+- `refresh()` probes all enabled servers in parallel. `invalidate()` clears the
+  cached results and probes again; call it when the network changes.
+- A probe sends three requests over one connection, drops the first timing and
+  uses the smaller of the two warm timings. A server that times out on the
+  first request gets one wake-up request after 3 s; that request is not a
+  latency sample.
+- Another server must be faster by more than 50 ms to replace the preferred
+  server or the previous best.
+- Two consecutive failures skip a server for 60 s. Probe results are fresh for
+  60 s; `createParty` probes first when they are older.
+- `createParty` tries at most four servers. Network failures, timeouts, HTTP
+  5xx and non-protocol answers fall back. Client errors such as validation or
+  `create_rate_limited` go back to the caller unchanged.
+- The list lives in the `ServerListStore` the app supplies. The module stores
+  nothing itself.
+- `startAutoRefresh()` is optional and off by default; nothing polls until you
+  call it.
+
 ## Tests
 
 The protocol source of truth is [../docs/PROTOCOL.md](../docs/PROTOCOL.md); the
@@ -87,10 +135,10 @@ cd android
 ./gradlew :hubclient:test
 ```
 
-The test `IntegrationTest` is tagged `integration`. It starts
-`../dist/adapters/node/server.js` when that file exists and skips with a clear
-message when it does not. Build the hub once with `npm ci && npm run build` in
-the repository root to run it.
+The tests `IntegrationTest` and `PoolIntegrationTest` are tagged `integration`.
+They start `../dist/adapters/node/server.js` when that file exists and skip with
+a clear message when it does not. Build the hub once with
+`npm ci && npm run build` in the repository root to run them.
 
 The vector test reads `../docs/protocol-vectors`, so it expects the repository
 layout and the `android` directory as the working directory. The Gradle test

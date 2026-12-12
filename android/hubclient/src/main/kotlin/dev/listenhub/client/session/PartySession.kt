@@ -10,6 +10,7 @@ import dev.listenhub.client.net.HubSocket
 import dev.listenhub.client.net.HubSocketFactory
 import dev.listenhub.client.net.ServerAddress
 import dev.listenhub.client.protocol.ClientFrame
+import dev.listenhub.client.protocol.CreateResponse
 import dev.listenhub.client.protocol.IdentityRequest
 import dev.listenhub.client.protocol.Member
 import dev.listenhub.client.protocol.PartySnapshot
@@ -158,6 +159,20 @@ public class PartySession(
             is ApiResult.ApiError -> result
             is ApiResult.NetworkFailure -> result
         }
+    }
+
+    /**
+     * Turns a create response received elsewhere, such as by
+     * [dev.listenhub.client.pool.ServerPool], into a connected session on
+     * [address]. No REST call is made.
+     */
+    public fun adoptCreated(
+        address: ServerAddress,
+        identity: IdentityRequest,
+        response: CreateResponse,
+    ): ApiResult<PartySession> {
+        if (this.identity != null) return ApiResult.ApiError(409, "already_joined", "This session is already in a party.")
+        return start(address, identity, response.code, response.token, response.you, response.party)
     }
 
     /** Sends one control action. */
