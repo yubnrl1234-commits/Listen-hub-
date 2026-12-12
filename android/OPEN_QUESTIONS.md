@@ -1,0 +1,33 @@
+# Open questions
+
+Questions about docs/PROTOCOL.md and docs/protocol-vectors that the client code
+answers by following the vectors. Each answer is listed so it can be confirmed.
+
+1. **`welcome.features` type.** The protocol shows `"features": ["chat"]` and
+   never defines an order. The client models it as `Set<String>` and defaults to
+   an empty set when the key is absent, per the task. An empty set means "no
+   extension", not "no chat key".
+
+2. **`Track.videoId` on a client send.** §6 says a track without a non-empty
+   `videoId` is dropped, and vector 07 sends `{"track":{"title":"No id"}}` to
+   prove that. The client model defaults `videoId` to `""` and omits empty
+   fields when it encodes, so this exact invalid frame can be sent and tested.
+   Is that the intended client behaviour, or should the client refuse to encode
+   a track with no `videoId`?
+
+3. **`Track.durationMs` on a client send.** The server keeps `durationMs` only
+   when it is greater than 0. The client passes the value through unchanged and
+   leaves the filtering to the server. Should the client drop non-positive
+   values itself?
+
+4. **`error.message`.** §6 lists `message` as always present on an `error`
+   frame, so the model requires `error` and defaults `message` to `""`. Is the
+   field guaranteed for every error code, including `server_error`?
+
+5. **`bye.message`.** The spec says the message is sent on a kick only. The
+   model makes `message` nullable. Confirm that `left` never carries it.
+
+6. **Wildcard sample frames.** The vector files use subset matching, so many
+   `expect_frames` entries hold only `type` and a few keys. Those cannot be
+   parsed as complete frames. The vector test decodes only full frames and
+   lists the partial ones as skipped. No protocol change is implied.
