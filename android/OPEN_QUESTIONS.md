@@ -27,7 +27,23 @@ answers by following the vectors. Each answer is listed so it can be confirmed.
 5. **`bye.message`.** The spec says the message is sent on a kick only. The
    model makes `message` nullable. Confirm that `left` never carries it.
 
-6. **Wildcard sample frames.** The vector files use subset matching, so many
+6. **Reconnect with a REST join.** §9 says a rejoin with the same `deviceId` and
+   the matching token returns the same member. The session therefore calls
+   `POST /api/parties/{code}/join` with the stored token before it opens the new
+   socket. Confirm that this is the intended reconnect path and that the server
+   does not send a `bye` for the replaced socket.
+
+7. **Token transport.** §5 allows the token as a bearer header for native
+   clients. The socket uses only that header and offers no subprotocol. Confirm
+   that no server in use requires the `bitchord.v1` subprotocol for header
+   clients.
+
+8. **Chat limit.** The welcome frame lists `features` but not `chat_max_length`,
+   so the client checks against the default 300 code points. The server stays
+   the authority; a server with a smaller limit answers `chat_too_long`. Is a
+   limit field planned?
+
+9. **Wildcard sample frames.** The vector files use subset matching, so many
    `expect_frames` entries hold only `type` and a few keys. Those cannot be
    parsed as complete frames. The vector test decodes only full frames and
    lists the partial ones as skipped. No protocol change is implied.
