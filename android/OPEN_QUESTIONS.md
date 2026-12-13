@@ -88,3 +88,24 @@ answers by following the vectors. Each answer is listed so it can be confirmed.
    protocol calls them errors, not client mistakes. The pool treats every 5xx
    as a server failure and tries the next server, so a full server does not
    block creation on another one. Confirm that this is intended.
+
+19. **Invite link scheme.** §13 writes the key fragment but not the whole link.
+   The client builds `listenhub://join?code=…&server=…#k=…` and also reads
+   `https://host/invite/<CODE>#k=…`, a bare code and the older
+   `bitchord://party/<CODE>?server=…` form. Confirm that this is the intended
+   canonical form, and that the server never has to see a `listenhub://` link.
+
+20. **`chat_e2ee_max_bytes` is not in the welcome frame.** The client checks the
+   default 1280 bytes itself. A server with a smaller limit answers
+   `chat_too_long`; the client maps that to its own `ChatTooLong`. Is a
+   `chat_e2ee_max_bytes` field in `features` or in another welcome key planned?
+
+21. **A plain party on a server with `chat-e2ee`.** A party created with the
+   switch off has no key, so `PartySession` answers `ChatNeedsKey` until a key
+   is added, and it never sends plaintext to a server that lists `chat-e2ee`.
+   Confirm that a party without a key must stay silent rather than fall back.
+
+22. **Key lifetime.** The client drops its stored key when the party ends and
+   when the user leaves, and purges keys that are 24 hours old at start-up. A
+   kicked member still knows the old key, as §13 says. Confirm that re-keying is
+   a new party, not a frame of this extension.

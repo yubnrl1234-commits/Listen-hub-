@@ -3,6 +3,7 @@ package dev.listenhub.app.ui.servers
 import dev.listenhub.app.FakeLauncher
 import dev.listenhub.app.FakeNameStore
 import dev.listenhub.app.FakePoolPort
+import dev.listenhub.app.data.ServersUiState
 import dev.listenhub.client.net.ApiResult
 import dev.listenhub.client.net.ServerAddress
 import dev.listenhub.client.pool.PoolCreateResult
@@ -102,6 +103,51 @@ class ServersViewModelTest {
         vm.join("abc-123", "")
         assertEquals("ABC123", launcher.lastCode)
         assertEquals("https://hub.test", launcher.lastAddress)
+    }
+
+    @Test
+    fun `the encrypted switch reaches create`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val launcher = FakeLauncher()
+        val vm = ServersViewModel(FakePoolPort(), FakeNameStore(), launcher, externalScope = vmScope())
+        assertTrue(vm.ui.value.encryptedChat)
+        vm.createParty()
+        assertEquals(false, launcher.lastPlainChat)
+
+        vm.setEncrypted(false)
+        assertFalse(vm.ui.value.encryptedChat)
+        assertEquals(ServersUiState.PLAIN_CHAT_WARNING, vm.ui.value.plainChatWarning)
+        vm.createParty()
+        assertEquals(true, launcher.lastPlainChat)
+    }
+
+    @Test
+    fun `joining an invite link stores its key for the new session`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val address = address("https://hub.test")
+        val key = dev.listenhub.client.crypto.RoomKey.fromBytes(ByteArray(32) { 3 })
+        val link = dev.listenhub.client.net.InviteLink("ABC123", address, key)
+        val keys = dev.listenhub.client.net.InMemoryKeyStore()
+        val launcher = FakeLauncher()
+        val vm = ServersViewModel(FakePoolPort(), FakeNameStore(), launcher, vmScope(), keys)
+
+        vm.join(link.build(), "")
+
+        assertEquals("ABC123", launcher.lastCode)
+        assertEquals("https://hub.test", launcher.lastAddress)
+        assertEquals(key, keys.get(address, "ABC123"))
+    }
+
+    @Test
+    fun `an invalid invite key is refused before any join`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val launcher = FakeLauncher()
+        val vm = ServersViewModel(FakePoolPort(), FakeNameStore(), launcher, externalScope = vmScope())
+
+        vm.join("listenhub://join?code=ABC123#k=short", "")
+
+        assertEquals("", launcher.lastCode)
+        assertTrue(vm.ui.value.message.orEmpty().contains("invalid key"))
     }
 
     @Test

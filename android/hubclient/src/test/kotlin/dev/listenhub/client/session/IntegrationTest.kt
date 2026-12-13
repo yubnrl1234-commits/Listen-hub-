@@ -5,6 +5,9 @@ import dev.listenhub.client.net.ApiResult
 import dev.listenhub.client.net.HubApi
 import dev.listenhub.client.net.HubSocket
 import dev.listenhub.client.net.HubSocketFactory
+import dev.listenhub.client.net.InMemoryKeyStore
+import dev.listenhub.client.net.InviteLink
+import dev.listenhub.client.net.InviteResult
 import dev.listenhub.client.net.OkHttpHubSocketFactory
 import dev.listenhub.client.net.ServerAddress
 import java.io.File
@@ -17,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -146,6 +150,95 @@ class IntegrationTest {
         }
     }
 
+    /**
+     * Two devices chat through the real hub with a room key that never leaves
+     * the devices, a third device joins with the code only, and every frame the
+     * hub relayed is checked for plaintext.
+     */
+    @Test
+    fun `encrypted chat reaches every member and carries no plaintext on the wire`() = runBlocking {
+        val root = File("..").canonicalFile
+        val server = File(root, "dist/adapters/node/server.js")
+        assumeTrue(
+            server.isFile,
+            "hub build output missing at ${server.path}; run `npm ci && npm run build` in the repository root",
+        )
+
+        val port = ServerSocket(0).use { it.localPort }
+        val process = ProcessBuilder("node", server.path)
+            .directory(root)
+            .redirectErrorStream(true)
+            .apply {
+                environment()["PORT"] = port.toString()
+                environment()["JAM_CREATE_RATE_PER_MINUTE"] = "100"
+                environment()["JAM_MAX_PARTIES"] = "10"
+                environment()["JAM_CHAT_E2EE_ENABLED"] = "true"
+                environment()["JAM_CHAT_PLAINTEXT_ALLOWED"] = "true"
+                environment()["JAM_CHAT_RATE_COUNT"] = "100"
+            }
+            .start()
+
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            awaitHealth(port)
+            val address = ServerAddress.parse("http://127.0.0.1:$port")
+            val api = HubApi()
+
+            val hostStore = InMemoryKeyStore()
+            val hostFactory = RecordingSocketFactory(OkHttpHubSocketFactory())
+            val host = PartySession(scope, api, hostFactory, keyStore = hostStore)
+            assertIs<ApiResult.Success<*>>(host.create(address, "Alice", deviceId = "e2ee_d_a"))
+            await(15_000) { host.connection.value is ConnectionState.Connected }
+            assertEquals(RoomKeyState.HasKey, host.roomKeyState.value)
+            val invite = assertNotNull(host.inviteLink())
+            val link = assertIs<InviteResult.Ok>(InviteLink.parse(invite.build())).link
+            assertEquals(host.partyCode, link.code)
+            val key = assertNotNull(link.key)
+
+            val guestStore = InMemoryKeyStore()
+            guestStore.put(address, link.code, key)
+            val guestFactory = RecordingSocketFactory(OkHttpHubSocketFactory())
+            val guest = PartySession(scope, api, guestFactory, keyStore = guestStore)
+            assertIs<ApiResult.Success<*>>(guest.join(address, link.code, "Bob", deviceId = "e2ee_d_b"))
+            await(15_000) {
+                host.connection.value is ConnectionState.Connected &&
+                    guest.connection.value is ConnectionState.Connected &&
+                    "chat-e2ee" in host.features.value && "chat-e2ee" in guest.features.value
+            }
+
+            val secret = "secret message from Alice"
+            assertEquals(ChatResult.Sent, host.sendChat(secret))
+            await(10_000) { host.chat.value.any { it.text == secret } && guest.chat.value.any { it.text == secret } }
+            assertEquals(ChatKind.Encrypted, guest.chat.value.first { it.text == secret }.kind)
+
+            // A third device joins with the code only: the hub cannot help it read anything.
+            val thirdFactory = RecordingSocketFactory(OkHttpHubSocketFactory())
+            val third = PartySession(scope, api, thirdFactory, keyStore = InMemoryKeyStore())
+            assertIs<ApiResult.Success<*>>(third.join(address, link.code, "Carol", deviceId = "e2ee_d_c"))
+            await(15_000) { third.connection.value is ConnectionState.Connected }
+
+            val second = "second secret from Alice"
+            assertEquals(ChatResult.Sent, host.sendChat(second))
+            await(10_000) { third.chat.value.any { it.atMs > 0 } }
+            val waiting = third.chat.value.last()
+            assertNull(waiting.text)
+            assertEquals(ChatKind.Unreadable(UnreadableReason.NoKey), waiting.kind)
+
+            third.setKey(key)
+            await(10_000) { third.chat.value.any { it.text == second } }
+            assertEquals(ChatKind.Encrypted, third.chat.value.first { it.text == second }.kind)
+
+            // The hub relayed the frames unchanged: enc 1 everywhere, no plaintext.
+            val received = guestFactory.current!!.received + thirdFactory.current!!.received + hostFactory.current!!.received
+            assertTrue(received.any { it.contains("\"enc\":1") }, "no encrypted frame was relayed")
+            assertTrue(received.none { it.contains(secret) || it.contains(second) }, "a plaintext frame reached the wire")
+            assertTrue(received.filter { it.contains("\"type\":\"chat\"") }.all { it.contains("\"enc\":1") })
+        } finally {
+            scope.cancel()
+            process.destroy()
+        }
+    }
+
     private suspend fun await(timeoutMs: Long, check: () -> Boolean) {
         withTimeout(timeoutMs) {
             while (!check()) delay(25)
@@ -210,8 +303,23 @@ class IntegrationTest {
     private class RecordingSocket(val socket: HubSocket) : HubSocket {
         private val frames = CopyOnWriteArrayList<String>()
 
+        /** Every text frame the hub sent on this socket. */
+        val received = CopyOnWriteArrayList<String>()
+
         override fun connect(url: String, token: String, listener: HubSocket.Listener) =
-            socket.connect(url, token, listener)
+            socket.connect(
+                url,
+                token,
+                object : HubSocket.Listener {
+                    override fun onOpen() = listener.onOpen()
+                    override fun onMessage(text: String) {
+                        received += text
+                        listener.onMessage(text)
+                    }
+                    override fun onClosed(code: Int, reason: String) = listener.onClosed(code, reason)
+                    override fun onFailure(cause: Throwable) = listener.onFailure(cause)
+                },
+            )
 
         override fun send(text: String): Boolean = socket.send(text).also { if (it) frames += text }
 

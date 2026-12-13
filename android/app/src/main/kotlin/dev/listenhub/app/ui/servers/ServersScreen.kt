@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,12 +49,23 @@ fun ServersScreen(
     onMove: (ServerRow, Int) -> Unit,
     onRefresh: () -> Unit,
     onNameChange: (String) -> Unit,
+    onEncrypted: (Boolean) -> Unit,
     onCreate: () -> Unit,
     onJoin: (code: String, address: String) -> Unit,
+    /** A `listenhub://` or `bitchord://` link that opened the app. */
+    initialJoin: String? = null,
+    onInitialJoinUsed: () -> Unit = {},
 ) {
     var showAdd by rememberSaveable { mutableStateOf(false) }
     var code by rememberSaveable { mutableStateOf("") }
     var joinAddress by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(initialJoin) {
+        if (!initialJoin.isNullOrBlank()) {
+            code = initialJoin
+            onInitialJoinUsed()
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("Servers", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -111,9 +123,11 @@ fun ServersScreen(
                         displayName = ui.displayName,
                         busy = ui.busy,
                         best = ui.best,
+                        encrypted = ui.encryptedChat,
                         code = code,
                         joinAddress = joinAddress,
                         onNameChange = onNameChange,
+                        onEncrypted = onEncrypted,
                         onCodeChange = { code = it },
                         onAddressChange = { joinAddress = it },
                         onCreate = onCreate,
@@ -182,9 +196,11 @@ private fun StartPartySection(
     displayName: String,
     busy: Boolean,
     best: String?,
+    encrypted: Boolean,
     code: String,
     joinAddress: String,
     onNameChange: (String) -> Unit,
+    onEncrypted: (Boolean) -> Unit,
     onCodeChange: (String) -> Unit,
     onAddressChange: (String) -> Unit,
     onCreate: () -> Unit,
@@ -199,6 +215,26 @@ private fun StartPartySection(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Encrypted chat", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Messages are encrypted on this device. The server relays ciphertext only.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(checked = encrypted, onCheckedChange = onEncrypted)
+        }
+        if (!encrypted) {
+            Text(
+                ServersUiState.PLAIN_CHAT_WARNING,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         Button(onClick = onCreate, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
             Text(if (busy) "Working…" else "Create party on the best server")
         }

@@ -61,7 +61,12 @@ fun MembersTab(ui: PartyUiState, onKick: (String) -> Unit, modifier: Modifier = 
 }
 
 @Composable
-fun ChatTab(ui: PartyUiState, onSend: (String) -> Unit, modifier: Modifier = Modifier) {
+fun ChatTab(
+    ui: PartyUiState,
+    onSend: (String) -> Unit,
+    onAddKey: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     if (!ui.chatAvailable) {
         Text(
             "This server does not support chat",
@@ -76,11 +81,25 @@ fun ChatTab(ui: PartyUiState, onSend: (String) -> Unit, modifier: Modifier = Mod
         if (ui.chat.isNotEmpty()) listState.animateScrollToItem(ui.chat.lastIndex)
     }
     Column(modifier.fillMaxSize()) {
+        if (ui.chatNeedsKey) {
+            KeyBanner(onAddKey)
+        }
         LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth()) {
             items(ui.chat) { message ->
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    Text(message.author, style = MaterialTheme.typography.labelSmall)
-                    Text(message.text)
+                    Text(
+                        if (message.encrypted) "🔒 ${message.author}" else message.author,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    if (message.locked) {
+                        Text(
+                            message.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else {
+                        Text(message.text)
+                    }
                 }
             }
         }
@@ -101,6 +120,39 @@ fun ChatTab(ui: PartyUiState, onSend: (String) -> Unit, modifier: Modifier = Mod
                 text = ""
             }) { Text("Send") }
         }
+    }
+}
+
+/** The Chat banner of a party whose key this device does not have yet. */
+@Composable
+private fun KeyBanner(onAddKey: (String) -> Unit) {
+    var keyText by rememberSaveable { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            "This party is encrypted. Paste the invite link or key to read the chat.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = keyText,
+                onValueChange = { keyText = it },
+                label = { Text("Paste the invite link or key") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            Button(onClick = {
+                onAddKey(keyText)
+                keyText = ""
+            }) { Text("Add key") }
+        }
+        HorizontalDivider()
     }
 }
 

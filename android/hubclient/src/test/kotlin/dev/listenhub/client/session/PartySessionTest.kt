@@ -61,6 +61,7 @@ class PartySessionTest {
 
     private suspend fun TestScope.startSession(
         chat: Boolean = true,
+        plainChat: Boolean = false,
         retryDelay: (Int) -> Long = { 0L },
         timeSource: TimeSource = TimeSource.Monotonic,
         disconnectGraceMs: Long = PartySession.DEFAULT_DISCONNECT_GRACE_MS,
@@ -77,7 +78,12 @@ class PartySessionTest {
             disconnectGraceMs = disconnectGraceMs,
             verificationTimeoutMs = verificationTimeoutMs,
         )
-        val result = session.create(ServerAddress.parse("http://localhost:8080"), "Alice", deviceId = "d1")
+        val result = session.create(
+            ServerAddress.parse("http://localhost:8080"),
+            "Alice",
+            deviceId = "d1",
+            plainChat = plainChat,
+        )
         assertIs<ApiResult.Success<PartySession>>(result)
         factory.current.open()
         factory.current.deliver(welcome(features = if (chat) "[\"chat\"]" else null))
@@ -140,7 +146,8 @@ class PartySessionTest {
         val plain = startSession(chat = false)
         assertEquals(ChatResult.ChatUnavailable, plain.session.sendChat("hi"))
 
-        val fixture = startSession()
+        // A party created with plain chat sends plaintext, as §12 describes.
+        val fixture = startSession(plainChat = true)
         assertEquals(ChatResult.ChatEmpty, fixture.session.sendChat("   "))
         assertEquals(ChatResult.ChatTooLong, fixture.session.sendChat("a".repeat(301)))
         assertEquals(ChatResult.Sent, fixture.session.sendChat("  hello  "))

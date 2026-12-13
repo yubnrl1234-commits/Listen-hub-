@@ -34,6 +34,16 @@ data class ServersUiState(
     val busy: Boolean = false,
     val message: String? = null,
     val plainHttpNote: Boolean = false,
+    /** The “Encrypted chat” switch of the start-party section; on by default. */
+    val encryptedChat: Boolean = true,
 ) {
     val isEmpty: Boolean get() = servers.isEmpty()
+
+    /** The one-line warning shown when the switch is off. */
+    val plainChatWarning: String? get() = if (encryptedChat) null else PLAIN_CHAT_WARNING
+
+    companion object {
+        const val PLAIN_CHAT_WARNING: String =
+            "Plain chat: the server operator can read every message you send."
+    }
 }

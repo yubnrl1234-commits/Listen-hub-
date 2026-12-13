@@ -75,14 +75,26 @@ public sealed class ServerFrame {
         public val atMs: Long = 0,
     ) : ServerFrame()
 
-    /** `chat` — extension frame, no sequence number. */
+    /**
+     * `chat` — extension frame, no sequence number.
+     *
+     * A plaintext message has [text]. An encrypted message has `enc` 1, a
+     * base64url [nonce] and a base64url [ct], and no text. Decoding is tolerant:
+     * a missing field keeps its default.
+     */
     @Serializable
     public data class Chat(
         public val memberId: String = "",
         public val displayName: String = "",
-        public val text: String = "",
+        public val text: String? = null,
+        public val enc: Int? = null,
+        public val nonce: String? = null,
+        public val ct: String? = null,
         public val atMs: Long = 0,
-    ) : ServerFrame()
+    ) : ServerFrame() {
+        /** True when this frame carries ciphertext of the encrypted extension. */
+        public val isEncrypted: Boolean get() = enc == 1
+    }
 
     /** Any frame with an unknown type, a missing type, or a body that does not parse. */
     public data class Unknown(

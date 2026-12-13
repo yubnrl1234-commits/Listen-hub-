@@ -5,7 +5,9 @@ import dev.listenhub.app.data.PartyLauncher
 import dev.listenhub.app.data.PartySessionPort
 import dev.listenhub.app.data.PoolPort
 import dev.listenhub.client.clock.LatencyLevel
+import dev.listenhub.client.crypto.RoomKey
 import dev.listenhub.client.net.ApiResult
+import dev.listenhub.client.net.InviteLink
 import dev.listenhub.client.net.ServerAddress
 import dev.listenhub.client.playback.PlaybackAdvice
 import dev.listenhub.client.playback.PlayerPort
@@ -16,10 +18,12 @@ import dev.listenhub.client.session.ChatMessage
 import dev.listenhub.client.protocol.Member
 import dev.listenhub.client.protocol.Playback
 import dev.listenhub.client.protocol.Queue
+import dev.listenhub.client.session.ChatMode
 import dev.listenhub.client.session.ChatResult
 import dev.listenhub.client.session.ConnectionState
 import dev.listenhub.client.session.ControlAction
 import dev.listenhub.client.session.PartySession
+import dev.listenhub.client.session.RoomKeyState
 import dev.listenhub.client.session.SendResult
 import dev.listenhub.client.session.SessionEvent
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -39,6 +43,7 @@ class FakePoolPort(
     override val best = MutableStateFlow(best)
     var refreshCount = 0
     var createResult: PoolCreateResult? = null
+    var lastPlainChat: Boolean? = null
 
     override suspend fun refresh() {
         refreshCount++
@@ -72,16 +77,22 @@ class FakePoolPort(
         }
     }
 
-    override suspend fun createParty(displayName: String): PoolCreateResult =
-        createResult ?: PoolCreateResult.AllServersFailed(emptyList())
+    override suspend fun createParty(displayName: String, plainChat: Boolean): PoolCreateResult {
+        lastPlainChat = plainChat
+        return createResult ?: PoolCreateResult.AllServersFailed(emptyList())
+    }
 }
 
 class FakeLauncher(var joinResult: ApiResult<PartySession> = ApiResult.ApiError(404, "not_found", "no")) : PartyLauncher {
     var lastCode: String = ""
     var lastAddress: String = ""
+    var lastPlainChat: Boolean? = null
     var createResult: PoolCreateResult = PoolCreateResult.AllServersFailed(emptyList())
 
-    override suspend fun create(displayName: String): PoolCreateResult = createResult
+    override suspend fun create(displayName: String, plainChat: Boolean): PoolCreateResult {
+        lastPlainChat = plainChat
+        return createResult
+    }
 
     override suspend fun join(address: ServerAddress, code: String, displayName: String): ApiResult<PartySession> {
         lastCode = code
@@ -106,13 +117,18 @@ class FakeSessionPort(
     override val clockSynced = MutableStateFlow(true)
     override val offsetMs = MutableStateFlow<Long?>(5)
     override val roundTripMs = MutableStateFlow<Long?>(42)
+    override val roomKeyState = MutableStateFlow<RoomKeyState>(RoomKeyState.NoKey)
+    override val chatMode = MutableStateFlow<ChatMode>(ChatMode.Plain)
 
     override val partyCode: String = "ABC123"
     override val you: Member get() = youMember
     override var isClosed: Boolean = false
+    override var inviteLink: InviteLink? = null
 
     var chatResult: ChatResult = ChatResult.Sent
     var lastChat: String = ""
+    var key: RoomKey? = null
+        private set
     val controls = mutableListOf<ControlAction>()
     var leaveCount = 0
     var foregroundCount = 0
@@ -125,6 +141,12 @@ class FakeSessionPort(
     override fun sendChat(text: String): ChatResult {
         lastChat = text
         return chatResult
+    }
+
+    override fun setKey(key: RoomKey) {
+        this.key = key
+        roomKeyState.value = RoomKeyState.HasKey
+        chatMode.value = ChatMode.Encrypted
     }
 
     override fun onForeground() {

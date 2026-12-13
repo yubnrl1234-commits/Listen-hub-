@@ -47,13 +47,36 @@ public sealed class ClientFrame {
         }.toString()
     }
 
-    /** `chat` — extension frame, only when the welcome frame lists `chat`. */
+    /**
+     * `chat` — extension frame, only when the welcome frame lists `chat`.
+     *
+     * A plaintext frame carries [text]; the server can read it. [EncryptedChat]
+     * is the frame of the encrypted extension.
+     */
     public data class Chat(
         public val text: String,
     ) : ClientFrame() {
         override fun encode(): String = buildJsonObject {
             put("type", "chat")
             put("text", text)
+        }.toString()
+    }
+
+    /**
+     * `chat` with `enc` 1 — the encrypted frame of docs/PROTOCOL.md §13.
+     *
+     * [nonce] and [ct] are unpadded base64url. The server relays them unchanged
+     * and never sees a key or the plaintext.
+     */
+    public data class EncryptedChat(
+        public val nonce: String,
+        public val ct: String,
+    ) : ClientFrame() {
+        override fun encode(): String = buildJsonObject {
+            put("type", "chat")
+            put("enc", 1)
+            put("nonce", nonce)
+            put("ct", ct)
         }.toString()
     }
 

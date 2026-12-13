@@ -148,6 +148,68 @@ The hub can reserve room for joins. `max_parties` and the optional
   as a percentage.
 - Joins are untouched: a join always uses the address from the invite.
 
+## Encrypted chat
+
+The client can send end-to-end encrypted chat, the extension in
+[../docs/PROTOCOL.md §13](../docs/PROTOCOL.md). The hub relays opaque
+ciphertext: it checks the encoding and the size, sends the frame to the party
+and stores nothing.
+
+How the key travels:
+
+- The device that creates a party makes a 32-byte room key with `SecureRandom`
+  and keeps it in the `KeyStore` the app supplies.
+- The key goes only in the invite link fragment, `#k=<base64url>`. Browsers do
+  not send a fragment, so the key never reaches the server.
+- A joining device reads the key from the link, stores it under the same server
+  and party code, and the new `PartySession` picks it up. `setKey` reads the
+  messages that arrived without a key.
+- The device never puts a key or a nonce in a REST URL, a socket URL, a header or
+  a log line. `RoomKey.toString()` names the key and prints no bytes.
+
+What the server can and cannot see:
+
+- It sees member names, who is present, message timing and size, and the
+  playback and queue state.
+- It never sees a key or a message text. It checks the base64url and the size of
+  each frame, so `chat_invalid`, `chat_empty` and `chat_too_long` reach the
+  sender only.
+
+Limits:
+
+- No forward secrecy: the room key stays the same for the life of the room.
+- A kicked member keeps the old key unless a new room is made with a new key.
+- The server can drop or replay a frame. A client drops a nonce it already saw
+  in the session (`NonceGuard`, newest 1000 nonces).
+
+```kotlin
+// Create: a key is made and stored for you.
+val session = (pool.createParty("Alice") as PoolCreateResult.Created).session
+val link = session.inviteLink()!!            // listenhub://join?code=…&server=…#k=…
+
+// Join: the app stored the key from the link first.
+val join = session.join(address, code, "Bob")
+
+session.roomKeyState.collect { state -> /* NoKey or HasKey */ }
+session.chatMode.collect { mode -> /* Encrypted or Plain */ }
+when (val result = session.sendChat("hello")) {
+    ChatResult.Sent -> Unit
+    ChatResult.ChatNeedsKey -> askForTheInviteLink()
+    ChatResult.EncryptionUnavailable -> warnAboutTheServer()
+    else -> Unit
+}
+```
+
+`ChatCipher` uses AES-256-GCM with a fresh 12-byte nonce and the associated data
+`"lh1|" + partyCode + "|" + memberId`, so a ciphertext cannot move to another
+party or another sender. `Base64Url` is a small strict codec: no padding, only
+`A-Z a-z 0-9 - _`, canonical lengths and zero trailing bits. The module does not
+use `java.util.Base64`, because the app supports API 24.
+
+[../docs/e2ee-test-vector.json](../docs/e2ee-test-vector.json) is one fixed
+answer for the whole scheme. The Kotlin test and the Node test both reproduce
+it, so the two implementations stay pinned together.
+
 ## Background behavior
 
 Android freezes a background app. It may stop the app's timers, suspend its
