@@ -4,10 +4,16 @@ import dev.listenhub.client.clock.ClockSync
 import dev.listenhub.client.clock.LatencyLevel
 import dev.listenhub.client.clock.PingScheduler
 import dev.listenhub.client.clock.levelFor
+import dev.listenhub.client.crypto.ChatCipher
+import dev.listenhub.client.crypto.NonceGuard
+import dev.listenhub.client.crypto.RoomKey
 import dev.listenhub.client.net.ApiResult
 import dev.listenhub.client.net.HubApi
 import dev.listenhub.client.net.HubSocket
 import dev.listenhub.client.net.HubSocketFactory
+import dev.listenhub.client.net.InMemoryKeyStore
+import dev.listenhub.client.net.InviteLink
+import dev.listenhub.client.net.KeyStore
 import dev.listenhub.client.net.ServerAddress
 import dev.listenhub.client.protocol.ClientFrame
 import dev.listenhub.client.protocol.CreateResponse
@@ -64,6 +70,10 @@ public class PartySession(
     private val pingDelay: suspend (Long) -> Unit = { delay(it) },
     /** How long a verification ping may wait for its pong after a return to the foreground. */
     private val verificationTimeoutMs: Long = DEFAULT_VERIFICATION_TIMEOUT_MS,
+    /** Keeps the room key of each party. The app supplies a persistent store. */
+    private val keyStore: KeyStore = InMemoryKeyStore(),
+    /** The server's `chat_e2ee_max_bytes`, tag included. */
+    private val chatE2eeMaxBytes: Int = ChatCipher.DEFAULT_MAX_BYTES,
 ) {
     private val _connection = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     public val connection: StateFlow<ConnectionState> = _connection.asStateFlow()
@@ -82,6 +92,16 @@ public class PartySession(
 
     private val _features = MutableStateFlow<Set<String>>(emptySet())
     public val features: StateFlow<Set<String>> = _features.asStateFlow()
+
+    private val _roomKeyState = MutableStateFlow<RoomKeyState>(RoomKeyState.NoKey)
+
+    /** True when this device holds the room key. The key itself never leaves the store. */
+    public val roomKeyState: StateFlow<RoomKeyState> = _roomKeyState.asStateFlow()
+
+    private val _chatMode = MutableStateFlow<ChatMode>(ChatMode.Plain)
+
+    /** Encrypted while the session holds a key, Plain only when the user asked for plain chat. */
+    public val chatMode: StateFlow<ChatMode> = _chatMode.asStateFlow()
 
     private val _events = MutableSharedFlow<SessionEvent>(
         extraBufferCapacity = 64,
@@ -123,6 +143,10 @@ public class PartySession(
     private var reconnectAttempt: Int = 0
     private var lastSeq: Long = -1
     private var lastQueueSeq: Long = -1
+    private var plainChatRequested: Boolean = false
+    /** The ciphertext of unreadable messages, aligned with [chat]. Memory only. */
+    private var sealedChat: List<SealedChat?> = emptyList()
+    private val nonceGuard = NonceGuard()
 
     private val clock = ClockSync(timeSource)
     private val playhead = Playhead(clock)
@@ -149,11 +173,16 @@ public class PartySession(
         avatarUrl: String? = null,
         maxMembers: Int? = null,
         autoplayEnabled: Boolean? = null,
+        /** True only when the user asked for plain chat: the party then gets no room key. */
+        plainChat: Boolean = false,
     ): ApiResult<PartySession> {
         if (identity != null) return ApiResult.ApiError(409, "already_joined", "This session is already in a party.")
         val request = IdentityRequest(userId, deviceId, displayName, avatarUrl, maxMembers, autoplayEnabled)
         return when (val result = api.create(address, request)) {
-            is ApiResult.Success -> start(address, request, result.value.code, result.value.token, result.value.you, result.value.party)
+            is ApiResult.Success -> start(
+                address, request, result.value.code, result.value.token, result.value.you, result.value.party,
+                plainChat, generateKey = true,
+            )
             is ApiResult.ApiError -> result
             is ApiResult.NetworkFailure -> result
         }
@@ -171,7 +200,10 @@ public class PartySession(
         if (identity != null) return ApiResult.ApiError(409, "already_joined", "This session is already in a party.")
         val request = IdentityRequest(userId, deviceId, displayName, avatarUrl)
         return when (val result = api.join(address, code, request)) {
-            is ApiResult.Success -> start(address, request, result.value.code, result.value.token, result.value.you, result.value.party)
+            is ApiResult.Success -> start(
+                address, request, result.value.code, result.value.token, result.value.you, result.value.party,
+                plainChat = false, generateKey = false,
+            )
             is ApiResult.ApiError -> result
             is ApiResult.NetworkFailure -> result
         }
@@ -186,9 +218,14 @@ public class PartySession(
         address: ServerAddress,
         identity: IdentityRequest,
         response: CreateResponse,
+        /** True only when the user asked for plain chat: the party then gets no room key. */
+        plainChat: Boolean = false,
     ): ApiResult<PartySession> {
         if (this.identity != null) return ApiResult.ApiError(409, "already_joined", "This session is already in a party.")
-        return start(address, identity, response.code, response.token, response.you, response.party)
+        return start(
+            address, identity, response.code, response.token, response.you, response.party,
+            plainChat, generateKey = true,
+        )
     }
 
     /** Sends one control action. */
@@ -220,15 +257,67 @@ public class PartySession(
         )
     }
 
-    /** Sends chat text, or says why it did not. The server stays the authority on chat. */
+    /**
+     * Sends chat text, or says why it did not. The server stays the authority on chat.
+     *
+     * An encrypted session sends the encrypted frame of §13 and never falls back
+     * to plaintext. A session without a key while the server offers `chat-e2ee`
+     * answers [ChatResult.ChatNeedsKey] and sends nothing.
+     */
     public fun sendChat(text: String): ChatResult {
-        if ("chat" !in _features.value) return ChatResult.ChatUnavailable
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return ChatResult.ChatEmpty
         if (trimmed.codePointCount(0, trimmed.length) > chatMaxLength) return ChatResult.ChatTooLong
         if (isClosed || _connection.value !is ConnectionState.Connected) return ChatResult.NotConnected
-        val sent = socket?.send(ClientFrame.Chat(trimmed).encode()) ?: false
-        return if (sent) ChatResult.Sent else ChatResult.NotConnected
+        val features = _features.value
+        if (CHAT_E2EE_FEATURE in features) {
+            val key = currentKey() ?: return ChatResult.ChatNeedsKey
+            val memberId = you?.memberId ?: return ChatResult.NotConnected
+            return when (val sealed = ChatCipher.encrypt(trimmed, partyCode, memberId, key, chatE2eeMaxBytes)) {
+                is ChatCipher.EncryptResult.Ok -> send(ClientFrame.EncryptedChat(sealed.nonce, sealed.ct))
+                ChatCipher.EncryptResult.Empty -> ChatResult.ChatEmpty
+                ChatCipher.EncryptResult.TooLong, ChatCipher.EncryptResult.TooLarge -> ChatResult.ChatTooLong
+            }
+        }
+        // A server with no chat feature gets nothing; a chat server never gets a
+        // plaintext downgrade from an encrypted session.
+        if (CHAT_FEATURE !in features) return ChatResult.ChatUnavailable
+        if (currentKey() != null) return ChatResult.EncryptionUnavailable
+        return send(ClientFrame.Chat(trimmed))
+    }
+
+    private fun send(frame: ClientFrame): ChatResult =
+        if (socket?.send(frame.encode()) == true) ChatResult.Sent else ChatResult.NotConnected
+
+    /** The room key of this party on this device, or null. */
+    private fun currentKey(): RoomKey? {
+        val address = address ?: return null
+        if (partyCode.isEmpty()) return null
+        return keyStore.get(address, partyCode)
+    }
+
+    /** Puts a room key from an invite link or a pasted key, then reads the waiting messages. */
+    public fun setKey(key: RoomKey) {
+        val address = address ?: return
+        if (partyCode.isEmpty()) return
+        keyStore.put(address, partyCode, key)
+        plainChatRequested = false
+        refreshKeyState(address)
+        decryptUnreadable()
+    }
+
+    /** Forgets the room key of this party on this device. */
+    public fun clearKey() {
+        address?.let { keyStore.remove(it, partyCode) }
+        refreshKeyState()
+    }
+
+    /** The canonical invite link with the key fragment, or null when this session has no key. */
+    public fun inviteLink(): InviteLink? {
+        val address = address ?: return null
+        if (partyCode.isEmpty()) return null
+        val key = keyStore.get(address, partyCode) ?: return null
+        return InviteLink(partyCode, address, key)
     }
 
     /**
@@ -266,17 +355,40 @@ public class PartySession(
         token: String,
         you: Member,
         party: PartySnapshot,
+        plainChat: Boolean,
+        generateKey: Boolean,
     ): ApiResult<PartySession> {
         this.address = address
         this.identity = identity
         this.partyCode = code
         this.token = token
         this.you = you
+        this.plainChatRequested = plainChat
+        nonceGuard.clear()
         _members.value = party.members
         applyPlayback(party.playback)
         applyQueue(party.queue)
+        applyRoomKey(address, code, plainChat, generateKey)
         openSocket()
         return ApiResult.Success(this)
+    }
+
+    /**
+     * Makes or reads the room key of this party. A create with encryption on
+     * makes a fresh key; a join reads the key the app stored from the invite.
+     */
+    private fun applyRoomKey(address: ServerAddress, code: String, plainChat: Boolean, generateKey: Boolean) {
+        if (plainChat) keyStore.remove(address, code)
+        if (!plainChat && generateKey && keyStore.get(address, code) == null) {
+            keyStore.put(address, code, RoomKey.generate())
+        }
+        refreshKeyState(address)
+    }
+
+    private fun refreshKeyState(address: ServerAddress? = this.address) {
+        val hasKey = address != null && partyCode.isNotEmpty() && keyStore.get(address, partyCode) != null
+        _roomKeyState.value = if (hasKey) RoomKeyState.HasKey else RoomKeyState.NoKey
+        _chatMode.value = if (!plainChatRequested && hasKey) ChatMode.Encrypted else ChatMode.Plain
     }
 
     private fun openSocket() {
@@ -319,7 +431,7 @@ public class PartySession(
             while (isActive && !isClosed) {
                 val attempt = ++reconnectAttempt
                 if (gracePassed(droppedAt)) {
-                    end("disconnect grace passed")
+                    end(REASON_GRACE_PASSED)
                     return@launch
                 }
                 updateConnection(ConnectionState.Reconnecting(attempt))
@@ -425,6 +537,12 @@ public class PartySession(
         reconnectJob = null
         socket?.close(NORMAL_CLOSE, reason)
         socket = null
+        // The party is over for this device, so its key goes too. A short
+        // network gap keeps the key for the next rejoin.
+        if (reason != REASON_GRACE_PASSED) {
+            address?.let { keyStore.remove(it, partyCode) }
+            refreshKeyState()
+        }
         updateConnection(ConnectionState.Closed(reason))
     }
 
@@ -500,8 +618,82 @@ public class PartySession(
     }
 
     private fun addChat(frame: ServerFrame.Chat) {
-        val message = ChatMessage(frame.memberId, frame.displayName, frame.text, frame.atMs)
+        if (!frame.isEncrypted) {
+            appendChat(plainMessage(frame), null)
+            return
+        }
+        val nonce = frame.nonce
+        val ct = frame.ct
+        if (nonce == null || ct == null) {
+            appendChat(unreadable(frame, UnreadableReason.BadFormat), null)
+            return
+        }
+        // A nonce this session already saw is a replay: drop the frame.
+        if (!nonceGuard.accept(nonce)) return
+        val sealed = SealedChat(nonce, ct)
+        appendChat(readSealed(frame, sealed), sealed)
+    }
+
+    private fun plainMessage(frame: ServerFrame.Chat): ChatMessage = ChatMessage(
+        memberId = frame.memberId,
+        displayName = frame.displayName,
+        atMs = frame.atMs,
+        text = frame.text.orEmpty(),
+        kind = ChatKind.Plain,
+    )
+
+    private fun unreadable(frame: ServerFrame.Chat, reason: UnreadableReason): ChatMessage = ChatMessage(
+        memberId = frame.memberId,
+        displayName = frame.displayName,
+        atMs = frame.atMs,
+        text = null,
+        kind = ChatKind.Unreadable(reason),
+    )
+
+    private fun readSealed(frame: ServerFrame.Chat, sealed: SealedChat): ChatMessage {
+        val key = currentKey() ?: return unreadable(frame, UnreadableReason.NoKey)
+        return when (val result = ChatCipher.decrypt(sealed.nonce, sealed.ct, partyCode, frame.memberId, key)) {
+            is ChatCipher.DecryptResult.Ok -> ChatMessage(
+                memberId = frame.memberId,
+                displayName = frame.displayName,
+                atMs = frame.atMs,
+                text = result.text,
+                kind = ChatKind.Encrypted,
+            )
+            is ChatCipher.DecryptResult.Failure -> unreadable(
+                frame,
+                when (result.reason) {
+                    ChatCipher.FailureReason.AuthFailed -> UnreadableReason.AuthFailed
+                    ChatCipher.FailureReason.BadFormat -> UnreadableReason.BadFormat
+                },
+            )
+        }
+    }
+
+    private fun appendChat(message: ChatMessage, sealed: SealedChat?) {
         _chat.value = (_chat.value + message).takeLast(MAX_CHAT_MESSAGES)
+        sealedChat = (sealedChat + sealed).takeLast(MAX_CHAT_MESSAGES)
+    }
+
+    /** Reads the waiting ciphertext with the key that [setKey] just stored. */
+    private fun decryptUnreadable() {
+        val messages = _chat.value
+        val sealedList = sealedChat
+        if (messages.size != sealedList.size) return
+        if (currentKey() == null) return
+        _chat.value = messages.mapIndexed { index, message ->
+            val sealed = sealedList[index] ?: return@mapIndexed message
+            if (message.kind !is ChatKind.Unreadable) return@mapIndexed message
+            readSealed(
+                ServerFrame.Chat(memberId = message.memberId, displayName = message.displayName, atMs = message.atMs),
+                sealed,
+            )
+        }
+    }
+
+    /** The ciphertext of one message. Its text never reaches a log line. */
+    private class SealedChat(val nonce: String, val ct: String) {
+        override fun toString(): String = "SealedChat(hidden)"
     }
 
     private fun emit(event: SessionEvent) {
@@ -528,6 +720,12 @@ public class PartySession(
     public companion object {
         public const val MAX_CHAT_MESSAGES: Int = 200
         public const val DEFAULT_CHAT_MAX_LENGTH: Int = 300
+        /** The feature name of plaintext chat, §12. */
+        public const val CHAT_FEATURE: String = "chat"
+        /** The feature name of encrypted chat, §13. */
+        public const val CHAT_E2EE_FEATURE: String = "chat-e2ee"
+        /** The end reason of a session whose retries ran out; the stored key stays. */
+        public const val REASON_GRACE_PASSED: String = "disconnect grace passed"
         public const val DEFAULT_DISCONNECT_GRACE_MS: Long = 45_000
         /** The retry loop stops after this, even if the config names a longer grace. */
         public const val MAX_GRACE_CEILING_MS: Long = 5 * 60_000

@@ -4,11 +4,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.listenhub.app.data.PartySessionPort
 import dev.listenhub.app.playback.FakePlayer
+import dev.listenhub.client.net.InviteLink
+import dev.listenhub.client.net.InviteResult
+import dev.listenhub.client.net.parseRoomKey
 import dev.listenhub.client.protocol.Track
+import dev.listenhub.client.session.ChatMode
 import dev.listenhub.client.session.ChatResult
 import dev.listenhub.client.session.ConnectionState
 import dev.listenhub.client.session.ControlAction
 import dev.listenhub.client.session.PartySession
+import dev.listenhub.client.session.RoomKeyState
 import dev.listenhub.client.session.SendResult
 import dev.listenhub.client.session.SessionEvent
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +63,8 @@ class PartyViewModel(
         scope.launch { session.clockSynced.collect { publish() } }
         scope.launch { session.offsetMs.collect { publish() } }
         scope.launch { session.roundTripMs.collect { publish() } }
+        scope.launch { session.roomKeyState.collect { publish() } }
+        scope.launch { session.chatMode.collect { publish() } }
         appLifecycle?.let { flow ->
             scope.launch {
                 flow.collect { line ->
@@ -78,6 +85,8 @@ class PartyViewModel(
     private fun publish() {
         val playback = session.playback.value
         val latency = session.latencyMs.value
+        val hasKey = session.roomKeyState.value == RoomKeyState.HasKey
+        val encrypted = hasKey && session.chatMode.value == ChatMode.Encrypted
         _ui.value = PartyUiState(
             code = session.partyCode,
             serverLabel = serverLabel,
@@ -88,7 +97,10 @@ class PartyViewModel(
             level = session.latencyLevel.value,
             members = memberRows(session.members.value, session.you),
             chat = chatRows(session.chat.value),
-            chatAvailable = "chat" in session.features.value,
+            chatAvailable = PartySession.CHAT_FEATURE in session.features.value,
+            encrypted = encrypted,
+            chatNeedsKey = PartySession.CHAT_E2EE_FEATURE in session.features.value && !hasKey,
+            inviteLink = session.inviteLink?.build(),
             isHost = session.you?.isHost == true,
             playback = playbackUi(
                 playback = playback,
@@ -167,9 +179,33 @@ class PartyViewModel(
             ChatResult.ChatUnavailable -> "This server does not support chat."
             ChatResult.ChatEmpty -> "Type a message first."
             ChatResult.ChatTooLong -> "The message is too long."
+            ChatResult.ChatNeedsKey -> "Paste the invite link or the key first."
+            ChatResult.EncryptionUnavailable -> "This server cannot carry encrypted chat. No message was sent."
             ChatResult.NotConnected -> "Not connected."
         }
         _snackbar.tryEmit(message)
+    }
+
+    /** The “Add key” button under the Chat banner. */
+    fun addKey(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) {
+            _snackbar.tryEmit("Paste the invite link or the key.")
+            return
+        }
+        if (InviteLink.parse(trimmed) == InviteResult.InviteKeyInvalid) {
+            _snackbar.tryEmit("That invite link has an invalid key.")
+            return
+        }
+        val key = parseRoomKey(trimmed)
+        if (key == null) {
+            _snackbar.tryEmit("That is not a valid room key.")
+            return
+        }
+        session.setKey(key)
+        addLog("room key added")
+        _snackbar.tryEmit("Chat key added.")
+        publish()
     }
 
     /** Returns a short note for a control that could not be sent, or null. */
@@ -186,6 +222,6 @@ class PartyViewModel(
     companion object {
         const val TICK_MS: Long = 500
         const val MAX_LOG: Int = 100
-        val CHAT_ERRORS = setOf("chat_empty", "chat_too_long", "chat_rate_limited")
+        val CHAT_ERRORS: Set<String> = dev.listenhub.client.protocol.ChatErrors.ALL
     }
 }

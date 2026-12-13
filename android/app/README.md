@@ -44,12 +44,13 @@ The workflow `android-app.yml` uploads the APK as the artifact
   also probes on start and when the network changes.
 - When the list has an `http://` server, a line says: plain HTTP: use only on a
   trusted local network.
-- Below the list: the display name (saved on the device, default `Tester`), the
-  `Create party on the best server` button, and a join section with a party code
-  or invite link and an optional server address (default: the best server).
-  After a create, the message says which server answered and which servers were
-  tried first. After a join, the code and the server come from the invite link
-  when the text is a link.
+- Below the list: the display name (saved on the device, default `Tester`), an
+  `Encrypted chat` switch (on by default) with a one-line warning when it is
+  off, the `Create party on the best server` button, and a join section with a
+  party code or invite link and an optional server address (default: the best
+  server). After a create, the message says which server answered and which
+  servers were tried first. After a join, the code, the server and the key come
+  from the invite link when the text is a link.
 
 ### Party
 
@@ -59,8 +60,9 @@ The workflow `android-app.yml` uploads the APK as the artifact
 - `Members`: names, the host marker, connected or offline, `(you)`. The host
   sees a `Kick` button on other members.
 - `Chat`: shown only when the server lists the `chat` feature; otherwise the
-  screen says so. Newest message is at the bottom and the list follows it. The
-  server's chat error frames appear as a short snackbar.
+  screen says so. Newest message is at the bottom and the list follows it. A
+  locked row says `Can't read this message: no key` or `wrong key`. The server's
+  chat error frames appear as a short snackbar.
 - `Playback`: track id and title fields, `Play` and `Pause`, `Previous`, `Next`,
   `-10 s` and `+10 s`. The readout shows the server playhead, the fake player
   position, the drift in ms, the current advice, `clockSynced`, the clock offset
@@ -81,6 +83,32 @@ percentage, for example `Full · 80%`. A full server is still reachable, but
 `Create party` tries it only after every other server failed. A `server_full`
 answer marks that server full for 60 s and the create falls back to the next
 one. Joining always uses the address from the invite.
+
+## Encrypted chat
+
+- The start-party section has an `Encrypted chat` switch, on by default. With
+  the switch off the party is created with plain chat and the screen says that
+  the server operator can read every message. The switch never downgrades a
+  party that already has a key.
+- The Party screen shows a lock when the session holds the room key, and
+  `Share invite` builds the canonical link with the key fragment. It also offers
+  `Copy` and the Android share sheet, with the note: Anyone with this link can
+  read the chat. The server cannot.
+- A link such as `listenhub://join?code=ABC123&server=…&… #k=…` opens the app
+  through the `listenhub` intent filter and fills the Join field. The Join form
+  reads the code, the server and the key from it.
+- If the server lists `chat-e2ee` and this device has no key, the Chat tab shows
+  a banner with `Paste the invite link or key` and an `Add key` button. Messages
+  that arrive before the key stay in memory and become readable after the key
+  is added.
+- Room keys live in the app's private preferences (`PrefsKeyStore`). A key is
+  removed when the user leaves and when the party ends. Keys older than 24 hours
+  are purged at start-up. `android:allowBackup` is false, so a key never leaves
+  the device in a cloud backup.
+- What the server can still see: member names, who is present, message timing
+  and size, and the playback state. It never sees a key or a message text.
+- Limits: no forward secrecy, and a kicked member keeps the old key unless a new
+  room is made with a new key.
 
 ## Background behavior
 

@@ -96,7 +96,19 @@ internal fun toClientFrame(frame: JsonObject): ClientFrame? = when (frame.string
         frame.longOrNull("positionMs") ?: 0L,
         frame.booleanOrNull("isPlaying") ?: false,
     )
-    "chat" -> ClientFrame.Chat(frame.stringOrNull("text") ?: "")
+    "chat" -> {
+        val enc = frame["enc"] as? JsonPrimitive
+        when {
+            enc == null -> ClientFrame.Chat(frame.stringOrNull("text") ?: "")
+            // A vector that sends `enc` 2 or a string `enc` is a deliberate bad
+            // frame; the client can only produce the valid one, so it is skipped.
+            enc.isString || enc.content != "1" -> null
+            else -> ClientFrame.EncryptedChat(
+                nonce = frame.stringOrNull("nonce") ?: "",
+                ct = frame.stringOrNull("ct") ?: "",
+            )
+        }
+    }
     "control" -> toControlFrame(frame)
     else -> null
 }

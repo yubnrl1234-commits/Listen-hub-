@@ -8,6 +8,8 @@ import dev.listenhub.app.data.AppPrefs
 import dev.listenhub.app.data.PartyLauncher
 import dev.listenhub.app.data.PoolPort
 import dev.listenhub.app.data.PoolPortImpl
+import dev.listenhub.app.data.PrefsKeyStore
+import dev.listenhub.client.net.KeyStore
 import dev.listenhub.client.net.ApiResult
 import dev.listenhub.client.net.HubApi
 import dev.listenhub.client.net.HubSocketFactory
@@ -33,9 +35,11 @@ class AppGraph(context: Context) : PartyLauncher {
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val prefs = AppPrefs(context)
+    /** Room keys in private preferences, purged of keys older than 24 h at start-up. */
+    val keys: KeyStore = PrefsKeyStore(context)
     private val api = HubApi()
     private val socketFactory: HubSocketFactory = OkHttpHubSocketFactory()
-    private val pool = ServerPool(scope, prefs, api, socketFactory = socketFactory)
+    private val pool = ServerPool(scope, prefs, api, socketFactory = socketFactory, keyStore = keys)
 
     val poolPort: PoolPort = PoolPortImpl(pool)
 
@@ -81,10 +85,12 @@ class AppGraph(context: Context) : PartyLauncher {
         const val EVENT_FOREGROUND: String = "app came to foreground"
     }
 
-    override suspend fun create(displayName: String): PoolCreateResult = pool.createParty(displayName)
+    override suspend fun create(displayName: String, plainChat: Boolean): PoolCreateResult =
+        pool.createParty(displayName, plainChat = plainChat)
 
     override suspend fun join(address: ServerAddress, code: String, displayName: String): ApiResult<PartySession> {
-        val session = PartySession(scope, api, socketFactory)
+        // The session reads the room key of the invite from the shared key store.
+        val session = PartySession(scope, api, socketFactory, keyStore = keys)
         return session.join(address, code, displayName)
     }
 }

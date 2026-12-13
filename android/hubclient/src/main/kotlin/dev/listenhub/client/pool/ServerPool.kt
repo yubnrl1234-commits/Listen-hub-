@@ -2,6 +2,8 @@ package dev.listenhub.client.pool
 
 import dev.listenhub.client.net.HubApi
 import dev.listenhub.client.net.HubSocketFactory
+import dev.listenhub.client.net.InMemoryKeyStore
+import dev.listenhub.client.net.KeyStore
 import dev.listenhub.client.net.OkHttpHubSocketFactory
 import dev.listenhub.client.net.ServerAddress
 import dev.listenhub.client.protocol.CreateResponse
@@ -68,6 +70,8 @@ public class ServerPool(
     private val options: PoolOptions = PoolOptions(),
     private val socketFactory: HubSocketFactory = OkHttpHubSocketFactory(),
     private val probe: HealthProbe = OkHttpHealthProbe(httpClient, timeSource, options),
+    /** Keeps the room key of a new encrypted party. The app supplies a persistent store. */
+    private val keyStore: KeyStore = InMemoryKeyStore(),
 ) {
     private val startMark: TimeMark = timeSource.markNow()
     private val lock = Any()
@@ -212,6 +216,8 @@ public class ServerPool(
         avatarUrl: String? = null,
         maxMembers: Int? = null,
         autoplayEnabled: Boolean? = null,
+        /** True only when the user asked for plain chat: the party then gets no room key. */
+        plainChat: Boolean = false,
     ): PoolCreateResult {
         synchronized(lock) {
             if (entries.none { it.enabled }) return PoolCreateResult.AllServersFailed(emptyList())
@@ -228,8 +234,14 @@ public class ServerPool(
             attempted += entry
             when (val result = api.create(entry.address, identity)) {
                 is dev.listenhub.client.net.ApiResult.Success -> {
-                    val session = dev.listenhub.client.session.PartySession(scope, api, socketFactory, timeSource)
-                    when (val adopted = session.adoptCreated(entry.address, identity, result.value)) {
+                    val session = dev.listenhub.client.session.PartySession(
+                        scope = scope,
+                        api = api,
+                        socketFactory = socketFactory,
+                        timeSource = timeSource,
+                        keyStore = keyStore,
+                    )
+                    when (val adopted = session.adoptCreated(entry.address, identity, result.value, plainChat)) {
                         is dev.listenhub.client.net.ApiResult.Success ->
                             return PoolCreateResult.Created(adopted.value, entry, attempted)
                         is dev.listenhub.client.net.ApiResult.ApiError ->

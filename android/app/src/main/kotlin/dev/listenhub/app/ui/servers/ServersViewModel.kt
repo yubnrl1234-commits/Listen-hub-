@@ -3,7 +3,6 @@ package dev.listenhub.app.ui.servers
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.listenhub.app.data.BadgeTone
-import dev.listenhub.app.data.InviteLink
 import dev.listenhub.app.data.NameStore
 import dev.listenhub.app.data.PartyLauncher
 import dev.listenhub.app.data.PoolPort
@@ -11,6 +10,10 @@ import dev.listenhub.app.data.ServerRow
 import dev.listenhub.app.data.ServersUiState
 import dev.listenhub.app.data.toneFor
 import dev.listenhub.client.net.ApiResult
+import dev.listenhub.client.net.InMemoryKeyStore
+import dev.listenhub.client.net.InviteLink
+import dev.listenhub.client.net.InviteResult
+import dev.listenhub.client.net.KeyStore
 import dev.listenhub.client.net.ServerAddress
 import dev.listenhub.client.pool.PoolCreateResult
 import dev.listenhub.client.pool.PoolServer
@@ -34,6 +37,8 @@ class ServersViewModel(
     private val prefs: NameStore,
     private val launcher: PartyLauncher,
     externalScope: CoroutineScope? = null,
+    /** Where an invite key is stored before the join, for the new session to read. */
+    private val keys: KeyStore = InMemoryKeyStore(),
 ) : ViewModel() {
 
     private val scope: CoroutineScope = externalScope ?: viewModelScope
@@ -43,6 +48,7 @@ class ServersViewModel(
     private val message = MutableStateFlow<String?>(null)
     private val name = MutableStateFlow(prefs.displayName)
     private val ready = MutableStateFlow<PartyReady?>(null)
+    private val encrypted = MutableStateFlow(true)
 
     val partyReady: StateFlow<PartyReady?> = ready
 
@@ -63,7 +69,13 @@ class ServersViewModel(
         )
     }
         .combine(name) { state, displayName -> state.copy(displayName = displayName) }
+        .combine(encrypted) { state, encryptedChat -> state.copy(encryptedChat = encryptedChat) }
         .stateIn(scope, SharingStarted.Eagerly, ServersUiState(displayName = prefs.displayName))
+
+    /** The “Encrypted chat” switch. Turning it off only affects the next party. */
+    fun setEncrypted(value: Boolean) {
+        encrypted.value = value
+    }
 
     fun refresh() {
         if (refreshing.value) return
@@ -117,7 +129,7 @@ class ServersViewModel(
         scope.launch {
             busy.value = true
             message.value = null
-            when (val result = launcher.create(displayName)) {
+            when (val result = launcher.create(displayName, plainChat = !encrypted.value)) {
                 is PoolCreateResult.Created -> {
                     val attempts = result.attemptedServers.map { it.label }
                     message.value = if (attempts.size > 1) {
@@ -142,13 +154,21 @@ class ServersViewModel(
 
     fun join(rawCode: String, rawAddress: String) {
         if (busy.value) return
-        val link = InviteLink.parse(rawCode)
-        val code = link?.code ?: InviteLink.normalizeCode(rawCode)
+        val parsed = InviteLink.parse(rawCode)
+        val link = when (parsed) {
+            is InviteResult.Ok -> parsed.link
+            InviteResult.InviteKeyInvalid -> {
+                message.value = "The invite link has an invalid key. Ask for a new link."
+                return
+            }
+            InviteResult.NotALink -> InviteLink(InviteLink.normalizeCode(rawCode))
+        }
+        val code = link.code
         if (code.isEmpty()) {
             message.value = "Enter a party code or paste an invite link."
             return
         }
-        val addressText = link?.server?.takeIf { it.isNotBlank() } ?: rawAddress.trim().ifEmpty {
+        val addressText = link.server?.httpBaseUrl?.takeIf { it.isNotBlank() } ?: rawAddress.trim().ifEmpty {
             pool.best.value?.address?.httpBaseUrl ?: ""
         }
         if (addressText.isEmpty()) {
@@ -162,6 +182,9 @@ class ServersViewModel(
             return
         }
         val displayName = name.value.trim().ifEmpty { "Tester" }
+        // The key of the invite never leaves the device, and the new session reads
+        // it from the same store before it opens the socket.
+        link.key?.let { keys.put(address, code, it) }
         scope.launch {
             busy.value = true
             message.value = null

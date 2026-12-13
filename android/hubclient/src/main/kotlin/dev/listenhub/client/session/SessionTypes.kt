@@ -11,13 +11,60 @@ public sealed interface ConnectionState {
     public data class Closed(public val reason: String) : ConnectionState
 }
 
-/** One chat message, kept in memory only. */
+/** True when the session holds the room key of its party. The key itself is never in the flow. */
+public sealed interface RoomKeyState {
+    public data object NoKey : RoomKeyState
+    public data object HasKey : RoomKeyState
+}
+
+/** The encryption mode of one session. */
+public sealed interface ChatMode {
+    /** Frames carry ciphertext; the server never reads a message. */
+    public data object Encrypted : ChatMode
+    /** The user asked for plain chat, so the server can read the messages. */
+    public data object Plain : ChatMode
+}
+
+/** How one chat message arrived, or why it could not be read. */
+public sealed interface ChatKind {
+    /** The plaintext frame of §12, readable by the server. */
+    public data object Plain : ChatKind
+
+    /** An encrypted frame that this device decrypted with the room key. */
+    public data object Encrypted : ChatKind
+
+    /** An encrypted frame that this device cannot read. [reason] says why. */
+    public data class Unreadable(public val reason: UnreadableReason) : ChatKind
+}
+
+/** Why an encrypted message has no text. */
+public enum class UnreadableReason {
+    /** No room key on this device yet. */
+    NoKey,
+
+    /** The tag failed: a wrong key, or a frame that was changed on the way. */
+    AuthFailed,
+
+    /** A nonce or a ciphertext that is not base64url of the right size. */
+    BadFormat,
+}
+
+/**
+ * One chat message, kept in memory only.
+ *
+ * [text] is null for an unreadable encrypted frame. The ciphertext of such a
+ * frame stays in memory, so a later [PartySession.setKey] can decrypt it.
+ */
 public data class ChatMessage(
     public val memberId: String,
     public val displayName: String,
-    public val text: String,
     public val atMs: Long,
-)
+    public val text: String?,
+    public val kind: ChatKind,
+) {
+    /** True for a plaintext message, which the server could read. */
+    public val isPlain: Boolean get() = kind == ChatKind.Plain
+}
 
 /** A notable server frame, for hosts that want to show it. */
 public sealed interface SessionEvent {
@@ -76,7 +123,11 @@ public sealed interface ChatResult {
     public data object ChatUnavailable : ChatResult
     /** The text is empty after trimming. */
     public data object ChatEmpty : ChatResult
-    /** The text is longer than the server's limit, in Unicode code points. */
+    /** The text is longer than the server's limit, in Unicode code points or in bytes. */
     public data object ChatTooLong : ChatResult
+    /** The server offers encrypted chat, but this device has no room key. */
+    public data object ChatNeedsKey : ChatResult
+    /** The session is encrypted and the server does not offer `chat-e2ee`; the client never downgrades. */
+    public data object EncryptionUnavailable : ChatResult
     public data object NotConnected : ChatResult
 }

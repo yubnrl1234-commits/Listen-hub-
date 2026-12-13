@@ -1,5 +1,6 @@
 package dev.listenhub.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -20,6 +21,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.runtime.collectAsState
 import dev.listenhub.app.data.PartySessionPortImpl
+import kotlinx.coroutines.flow.MutableStateFlow
 import dev.listenhub.app.ui.ListenHubTheme
 import dev.listenhub.app.ui.party.PartyScreen
 import dev.listenhub.app.ui.party.PartyViewModel
@@ -29,18 +31,29 @@ import dev.listenhub.app.ui.servers.ServersViewModel
 import dev.listenhub.client.session.PartySession
 
 class MainActivity : ComponentActivity() {
+    /** An invite link that opened the app, for the Join form. */
+    private val invite = MutableStateFlow<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        invite.value = intent?.dataString
         setContent {
-            ListenHubTheme { AppRoot() }
+            ListenHubTheme { AppRoot(invite) }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        invite.value = intent.dataString
     }
 }
 
 @Composable
-private fun AppRoot() {
+private fun AppRoot(invite: MutableStateFlow<String?>) {
     val context = LocalContext.current
     val graph = (context.applicationContext as ListenHubApp).graph
+    val inviteLink by invite.collectAsState()
     var mode by rememberSaveable { mutableStateOf(MODE_SERVERS) }
     var partyLabel by rememberSaveable { mutableStateOf("") }
     var entryId by rememberSaveable { mutableIntStateOf(0) }
@@ -61,6 +74,8 @@ private fun AppRoot() {
     } else {
         ServersRoute(
             graph = graph,
+            initialJoin = inviteLink,
+            onInitialJoinUsed = { invite.value = null },
             onOpenParty = { ready ->
                 graph.pendingSession = ready.session
                 partyLabel = ready.label
@@ -72,11 +87,16 @@ private fun AppRoot() {
 }
 
 @Composable
-private fun ServersRoute(graph: AppGraph, onOpenParty: (PartyReady) -> Unit) {
+private fun ServersRoute(
+    graph: AppGraph,
+    initialJoin: String?,
+    onInitialJoinUsed: () -> Unit,
+    onOpenParty: (PartyReady) -> Unit,
+) {
     val vm: ServersViewModel = viewModel(
         key = "servers",
         factory = viewModelFactory {
-            initializer { ServersViewModel(graph.poolPort, graph.prefs, graph) }
+            initializer { ServersViewModel(graph.poolPort, graph.prefs, graph, keys = graph.keys) }
         },
     )
     val ui by vm.ui.collectAsState()
@@ -96,8 +116,11 @@ private fun ServersRoute(graph: AppGraph, onOpenParty: (PartyReady) -> Unit) {
         onMove = vm::move,
         onRefresh = vm::refresh,
         onNameChange = vm::setDisplayName,
+        onEncrypted = vm::setEncrypted,
         onCreate = vm::createParty,
         onJoin = vm::join,
+        initialJoin = initialJoin,
+        onInitialJoinUsed = onInitialJoinUsed,
     )
 }
 
@@ -146,6 +169,7 @@ private fun PartyRoute(session: PartySession, serverLabel: String, entryId: Int,
         onNext = vm::next,
         onKick = vm::kick,
         onSendChat = vm::sendChat,
+        onAddKey = vm::addKey,
         onReconnect = vm::reconnectNow,
         onLeave = {
             vm.leave()

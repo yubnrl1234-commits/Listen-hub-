@@ -1,0 +1,11 @@
+{
+  "description": "One fixed answer for the end-to-end encrypted chat extension of docs/PROTOCOL.md §13. A Kotlin client and a Node client must both reproduce this ciphertext, so the two implementations stay pinned to one scheme. AES-256-GCM, 128-bit tag, 12-byte nonce, associated data = UTF-8 of \"lh1|\" + partyCode + \"|\" + memberId, ct = ciphertext followed by the tag, keys and ciphertext in unpadded base64url.",
+  "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "partyCode": "ABC123",
+  "memberId": "m_01HZY4M8Q9Z8V0R7S5T2W3X4Y5",
+  "plaintext": "Hello, party! 👋",
+  "nonce": "oKGio6Slpqeoqaqr",
+  "ct": "rn0QQSrnIs8DF_OqJlowQeEn9sWz5HoiAHcnOg4hhOGjtw",
+  "plaintextBytes": 18,
+  "ciphertextBytes": 34
+}
