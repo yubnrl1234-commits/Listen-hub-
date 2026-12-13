@@ -36,6 +36,8 @@ data class PartyUiState(
     val serverLabel: String = "",
     val connectionText: String = "Disconnected",
     val closedReason: String? = null,
+    /** True while the session is not Connected, so the screen offers Reconnect now. */
+    val canReconnect: Boolean = false,
     val latencyMs: Long? = null,
     val level: LatencyLevel = LatencyLevel.Disconnected,
     val members: List<MemberRow> = emptyList(),

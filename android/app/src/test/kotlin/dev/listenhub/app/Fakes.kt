@@ -115,6 +115,7 @@ class FakeSessionPort(
     var lastChat: String = ""
     val controls = mutableListOf<ControlAction>()
     var leaveCount = 0
+    var foregroundCount = 0
 
     override fun control(action: ControlAction): SendResult {
         controls += action
@@ -124,6 +125,10 @@ class FakeSessionPort(
     override fun sendChat(text: String): ChatResult {
         lastChat = text
         return chatResult
+    }
+
+    override fun onForeground() {
+        foregroundCount++
     }
 
     override fun playheadPositionMs(): Long? = 1_000

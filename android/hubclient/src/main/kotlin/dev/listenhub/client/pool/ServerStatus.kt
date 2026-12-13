@@ -33,6 +33,8 @@ public fun ServerStatus.isSkipped(nowMs: Long): Boolean = this is ServerStatus.D
 public data class PoolServer(
     public val entry: ServerEntry,
     public val status: ServerStatus,
+    /** True when the last result is older than [PoolOptions.freshForMs]; the status does not change. */
+    public val stale: Boolean = false,
 ) {
     /** Reuses the clock package's level so a badge looks the same in both places. */
     public val level: LatencyLevel

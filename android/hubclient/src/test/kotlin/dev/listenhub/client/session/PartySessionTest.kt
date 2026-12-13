@@ -64,6 +64,7 @@ class PartySessionTest {
         retryDelay: (Int) -> Long = { 0L },
         timeSource: TimeSource = TimeSource.Monotonic,
         disconnectGraceMs: Long = PartySession.DEFAULT_DISCONNECT_GRACE_MS,
+        verificationTimeoutMs: Long = PartySession.DEFAULT_VERIFICATION_TIMEOUT_MS,
     ): Fixture {
         val api = FakeHubApi().apply { createResult = ApiResult.Success(createResponse()) }
         val factory = FakeHubSocketFactory()
@@ -74,6 +75,7 @@ class PartySessionTest {
             timeSource = timeSource,
             retryDelay = retryDelay,
             disconnectGraceMs = disconnectGraceMs,
+            verificationTimeoutMs = verificationTimeoutMs,
         )
         val result = session.create(ServerAddress.parse("http://localhost:8080"), "Alice", deviceId = "d1")
         assertIs<ApiResult.Success<PartySession>>(result)
@@ -293,6 +295,114 @@ class PartySessionTest {
         assertEquals(200, chat.size)
         assertEquals("m205", chat.last().text)
         assertEquals("m6", chat.first().text)
+    }
+
+    @Test
+    fun `onForeground cancels a pending backoff and retries at once`() = runTest {
+        val fixture = startSession(retryDelay = { 10_000L })
+        fixture.api.joinResults += ApiResult.Success(joinResponse())
+        fixture.socket.drop()
+        runCurrent()
+        assertEquals(ConnectionState.Reconnecting(1), fixture.session.connection.value)
+        assertEquals(0, fixture.api.joinCalls)
+
+        fixture.session.onForeground()
+        runCurrent()
+
+        assertEquals(1, fixture.api.joinCalls)
+        assertEquals(2, fixture.factory.sockets.size)
+    }
+
+    @Test
+    fun `a verification ping with a pong keeps the socket`() = runTest {
+        val fixture = startSession()
+
+        fixture.session.onForeground()
+        runCurrent()
+        assertEquals(1, fixture.socket.sent.count { it.contains("\"clientMs\":-1") })
+
+        fixture.socket.deliver("""{"type":"pong","clientMs":-1,"serverMs":0}""")
+        runCurrent()
+
+        assertIs<ConnectionState.Connected>(fixture.session.connection.value)
+        assertEquals(1, fixture.factory.sockets.size)
+        assertEquals(null, fixture.socket.closeCall)
+        assertEquals(0, fixture.api.joinCalls)
+    }
+
+    @Test
+    fun `a verification ping without a pong forces an immediate reconnect`() = runTest {
+        val fixture = startSession(retryDelay = { 10_000L }, verificationTimeoutMs = 3_000)
+        fixture.api.joinResults += ApiResult.Success(joinResponse())
+        val verified = fixture.socket
+
+        fixture.session.onForeground()
+        runCurrent()
+        advanceTimeBy(3_001)
+        runCurrent()
+
+        assertEquals(
+            PartySession.VERIFICATION_TIMEOUT_CLOSE to PartySession.VERIFICATION_TIMEOUT_REASON,
+            verified.closeCall,
+        )
+        assertEquals(2, fixture.factory.sockets.size)
+        assertEquals(1, fixture.api.joinCalls)
+        assertEquals("tok_a", fixture.api.lastJoinToken)
+    }
+
+    @Test
+    fun `repeated foreground calls do nothing extra`() = runTest {
+        val fixture = startSession(retryDelay = { 10_000L })
+        fixture.api.joinResults += ApiResult.Success(joinResponse())
+
+        fixture.session.onForeground()
+        fixture.session.onForeground()
+        fixture.session.onNetworkChanged()
+        runCurrent()
+        assertEquals(1, fixture.socket.sent.count { it.contains("\"clientMs\":-1") })
+
+        fixture.socket.drop()
+        runCurrent()
+        fixture.session.onForeground()
+        fixture.session.onForeground()
+        runCurrent()
+        assertEquals(1, fixture.api.joinCalls)
+    }
+
+    @Test
+    fun `a party that ended while away gets a clear reason`() = runTest {
+        val fixture = startSession()
+        fixture.api.joinResults += ApiResult.ApiError(404, "no_such_party", "No party with that code.")
+        val events = mutableListOf<SessionEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            fixture.session.events.collect { events += it }
+        }
+        runCurrent()
+        fixture.socket.drop()
+        runCurrent()
+        assertEquals(ConnectionState.Closed("party not found"), fixture.session.connection.value)
+
+        fixture.session.onForeground()
+        runCurrent()
+
+        assertEquals(
+            ConnectionState.Closed(PartySession.PARTY_ENDED_AWAY_REASON),
+            fixture.session.connection.value,
+        )
+        assertEquals("Party ended while you were away", PartySession.PARTY_ENDED_AWAY_REASON)
+        assertTrue(events.any { it is SessionEvent.PartyEndedWhileAway })
+    }
+
+    @Test
+    fun `a closed session with a recoverable reason is left alone`() = runTest {
+        val fixture = startSession()
+        fixture.session.leave()
+
+        fixture.session.onForeground()
+        runCurrent()
+
+        assertEquals(ConnectionState.Closed("left"), fixture.session.connection.value)
+        assertEquals(0, fixture.api.joinCalls)
     }
 
     @Test

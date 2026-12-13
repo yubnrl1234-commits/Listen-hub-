@@ -126,6 +126,35 @@ when (val result = pool.createParty("Alice")) {
 - `startAutoRefresh()` is optional and off by default; nothing polls until you
   call it.
 
+## Background behavior
+
+Android freezes a background app. It may stop the app's timers, suspend its
+threads and drop its sockets without a close frame. A socket can therefore look
+open while the hub no longer answers. Long idle also makes cached probe results
+untrue.
+
+On return to the foreground the client now:
+
+- `PartySession.onForeground()` cancels a pending reconnect backoff and retries
+  the rejoin at once. When the state is `Connected`, it sends one verification
+  ping and waits 3 s for the pong. Without a pong it closes the socket and
+  rejoins at once with the stored token. Single calls while a retry or a check
+  runs do nothing. A rejoin refused as `party not found` or `bad token` after
+  the app was away gives the reason `Party ended while you were away`.
+- `ServerPool.onForeground()` clears the cache and probes again when the last
+  results are older than 30 s. A server in its first probe or its wake-up retry
+  shows `Checking` ("Waking up…"), and `Down` only after the retry also fails.
+  Results older than `FRESH_FOR_MS` (60 s) carry the `stale` flag.
+- `PartySession.onNetworkChanged()` does the same as `onForeground()`; the app
+  calls it from its network callback.
+
+The 20 s OkHttp ping interval stays as it is. The verification ping is one extra
+text frame, not a new transport setting.
+
+This library does not keep a background app alive. A real app needs a foreground
+service, for example its playback service, to stay connected while the app is in
+the background.
+
 ## Tests
 
 The protocol source of truth is [../docs/PROTOCOL.md](../docs/PROTOCOL.md); the

@@ -199,7 +199,7 @@ fun rowsFor(servers: List<PoolServer>, best: ServerEntry?): List<ServerRow> = se
         is ServerStatus.Down -> status.reason
         ServerStatus.Unknown -> "unknown"
         ServerStatus.Checking -> "checking…"
-    }
+    } + if (server.stale) " · stale" else ""
     ServerRow(
         address = server.entry.address,
         label = server.entry.label,

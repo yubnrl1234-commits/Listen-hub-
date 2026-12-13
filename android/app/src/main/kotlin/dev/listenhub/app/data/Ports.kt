@@ -77,6 +77,8 @@ interface PartySessionPort {
 
     fun control(action: ControlAction): SendResult
     fun sendChat(text: String): ChatResult
+    /** Checks the socket or retries at once after the app returns to the foreground. */
+    fun onForeground()
     fun playheadPositionMs(): Long?
     fun adviceFor(player: dev.listenhub.client.playback.PlayerPort): dev.listenhub.client.playback.PlaybackAdvice
     suspend fun leave()
@@ -100,6 +102,7 @@ class PartySessionPortImpl(private val session: PartySession) : PartySessionPort
     override val isClosed = session.isClosed
     override fun control(action: ControlAction) = session.control(action)
     override fun sendChat(text: String) = session.sendChat(text)
+    override fun onForeground() = session.onForeground()
     override fun playheadPositionMs() = session.playheadPositionMs()
     override fun adviceFor(player: dev.listenhub.client.playback.PlayerPort) = session.adviceFor(player)
     override suspend fun leave() = session.leave()

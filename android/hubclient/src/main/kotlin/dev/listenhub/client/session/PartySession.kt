@@ -29,6 +29,7 @@ import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
@@ -60,6 +62,8 @@ public class PartySession(
     private val chatMaxLength: Int = DEFAULT_CHAT_MAX_LENGTH,
     private val disconnectGraceMs: Long = DEFAULT_DISCONNECT_GRACE_MS,
     private val pingDelay: suspend (Long) -> Unit = { delay(it) },
+    /** How long a verification ping may wait for its pong after a return to the foreground. */
+    private val verificationTimeoutMs: Long = DEFAULT_VERIFICATION_TIMEOUT_MS,
 ) {
     private val _connection = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     public val connection: StateFlow<ConnectionState> = _connection.asStateFlow()
@@ -112,6 +116,10 @@ public class PartySession(
     private var token: String = ""
     private var socket: HubSocket? = null
     private var reconnectJob: Job? = null
+    private var backoffWait: CompletableDeferred<Unit>? = null
+    @Volatile private var retryInFlight: Boolean = false
+    private var verificationJob: Job? = null
+    private var verificationWait: CompletableDeferred<Boolean>? = null
     private var reconnectAttempt: Int = 0
     private var lastSeq: Long = -1
     private var lastQueueSeq: Long = -1
@@ -223,6 +231,26 @@ public class PartySession(
         return if (sent) ChatResult.Sent else ChatResult.NotConnected
     }
 
+    /**
+     * Call when the app returns to the foreground.
+     *
+     * A pending retry is tried at once, a live socket is checked with one ping,
+     * and a closed session that ended while away gets the clear reason
+     * [PARTY_ENDED_AWAY_REASON]. Safe to call more than once: a second call
+     * while a retry or a verification runs does nothing.
+     */
+    public fun onForeground() {
+        when (val state = _connection.value) {
+            is ConnectionState.Reconnecting -> wakeBackoff()
+            ConnectionState.Connected -> verifySocket()
+            is ConnectionState.Closed -> notePartyEndedWhileAway(state.reason)
+            else -> Unit
+        }
+    }
+
+    /** Like [onForeground]: a new network is also a reason to check the socket or retry now. */
+    public fun onNetworkChanged() = onForeground()
+
     /** Calls the leave endpoint, closes the socket and ends the session. */
     public suspend fun leave() {
         if (isClosed) return
@@ -265,19 +293,29 @@ public class PartySession(
     }
 
     private fun onSocketLost() {
-        if (isClosed) return
+        val lost = socket ?: return
+        handleSocketLost(lost, immediate = false)
+    }
+
+    /** Handles the loss of [lost] once; a late callback for an older socket does nothing. */
+    private fun handleSocketLost(lost: HubSocket, immediate: Boolean) {
+        if (isClosed || socket !== lost) return
         socket = null
+        verificationJob?.cancel()
+        verificationJob = null
+        verificationWait = null
         // The path may have changed: drop the old samples and start a new burst.
         clock.reset()
         pings.stop()
         refreshClock()
-        scheduleReconnect()
+        scheduleReconnect(immediate)
     }
 
-    private fun scheduleReconnect() {
+    private fun scheduleReconnect(immediate: Boolean = false) {
         if (isClosed || reconnectJob?.isActive == true) return
         val droppedAt = timeSource.markNow()
         reconnectJob = scope.launch {
+            var skipBackoff = immediate
             while (isActive && !isClosed) {
                 val attempt = ++reconnectAttempt
                 if (gracePassed(droppedAt)) {
@@ -285,32 +323,98 @@ public class PartySession(
                     return@launch
                 }
                 updateConnection(ConnectionState.Reconnecting(attempt))
-                delay(retryDelay(attempt))
+                val waitMs = if (skipBackoff) 0L else retryDelay(attempt)
+                emit(SessionEvent.ReconnectScheduled(attempt, waitMs))
+                if (!skipBackoff) backoff(waitMs)
+                skipBackoff = false
                 val address = address ?: return@launch
                 val identity = identity ?: return@launch
-                when (val result = api.join(address, partyCode, identity, token)) {
-                    is ApiResult.Success -> {
-                        token = result.value.token
-                        you = result.value.you
-                        openSocket()
-                        return@launch
+                retryInFlight = true
+                try {
+                    when (val result = api.join(address, partyCode, identity, token)) {
+                        is ApiResult.Success -> {
+                            token = result.value.token
+                            you = result.value.you
+                            openSocket()
+                            return@launch
+                        }
+                        is ApiResult.ApiError -> if (result.status == 401 || result.status == 404) {
+                            end(closeReason(result))
+                            return@launch
+                        }
+                        is ApiResult.NetworkFailure -> Unit
                     }
-                    is ApiResult.ApiError -> if (result.status == 401 || result.status == 404) {
-                        end(closeReason(result))
-                        return@launch
-                    }
-                    is ApiResult.NetworkFailure -> Unit
+                } finally {
+                    retryInFlight = false
                 }
             }
         }
+    }
+
+    /**
+     * Waits [ms] for the backoff, unless [wakeBackoff] completes the wait first.
+     * The scheduler's virtual time works here, so a test needs no real waiting.
+     */
+    private suspend fun backoff(ms: Long) {
+        val wait = CompletableDeferred<Unit>()
+        backoffWait = wait
+        try {
+            withTimeoutOrNull(ms) { wait.await() }
+        } finally {
+            if (backoffWait === wait) backoffWait = null
+        }
+    }
+
+    private fun wakeBackoff() {
+        if (retryInFlight) return
+        backoffWait?.complete(Unit)
+    }
+
+    /**
+     * Sends one ping and waits for its pong. A missing pong means the socket is
+     * dead even though the transport still reports it open, so close it and
+     * rejoin with the stored token at once.
+     */
+    private fun verifySocket() {
+        if (verificationJob?.isActive == true) return
+        val verified = socket ?: return
+        verificationJob = scope.launch {
+            val wait = CompletableDeferred<Boolean>()
+            verificationWait = wait
+            emit(SessionEvent.VerificationPingSent)
+            val sent = verified.send(ClientFrame.Ping(JsonPrimitive(VERIFICATION_CLIENT_MS)).encode())
+            val pong = sent && withTimeoutOrNull(verificationTimeoutMs) { wait.await() } == true
+            if (verificationWait === wait) verificationWait = null
+            if (pong) {
+                emit(SessionEvent.VerificationPong)
+            } else {
+                emit(SessionEvent.VerificationTimeout)
+                dropDeadSocket(verified)
+            }
+        }
+    }
+
+    private fun dropDeadSocket(dead: HubSocket) {
+        if (socket !== dead || isClosed) return
+        emit(SessionEvent.SocketClosed(VERIFICATION_TIMEOUT_CLOSE, VERIFICATION_TIMEOUT_REASON))
+        reconnectAttempt = 0
+        handleSocketLost(dead, immediate = true)
+        dead.close(VERIFICATION_TIMEOUT_CLOSE, VERIFICATION_TIMEOUT_REASON)
+    }
+
+    private fun notePartyEndedWhileAway(reason: String) {
+        if (reason != REASON_PARTY_NOT_FOUND && reason != REASON_BAD_TOKEN) return
+        endState = PARTY_ENDED_AWAY_REASON
+        updateConnection(ConnectionState.Closed(PARTY_ENDED_AWAY_REASON))
+        emit(SessionEvent.PartyEndedWhileAway)
     }
 
     private fun gracePassed(droppedAt: TimeMark): Boolean =
         droppedAt.elapsedNow().inWholeMilliseconds > min(disconnectGraceMs, MAX_GRACE_CEILING_MS)
 
     private fun closeReason(error: ApiResult.ApiError): String = when (error.status) {
-        404 -> "party not found"
-        401 -> "bad token"
+        404 -> REASON_PARTY_NOT_FOUND
+        401 -> REASON_BAD_TOKEN
         else -> error.code
     }
 
@@ -365,7 +469,10 @@ public class PartySession(
             }
             is ServerFrame.Pong -> {
                 val sent = (frame.clientMs as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
-                if (sent != null) {
+                if (sent == VERIFICATION_CLIENT_MS) {
+                    verificationWait?.complete(true)
+                    verificationWait = null
+                } else if (sent != null) {
                     pings.onPong(sent, frame.serverMs)
                     refreshClock()
                 }
@@ -404,8 +511,18 @@ public class PartySession(
     private inner class SocketListener : HubSocket.Listener {
         override fun onOpen() = onSocketOpened()
         override fun onMessage(text: String) = handle(text)
-        override fun onClosed(code: Int, reason: String) = onSocketLost()
-        override fun onFailure(cause: Throwable) = onSocketLost()
+
+        override fun onClosed(code: Int, reason: String) {
+            if (!isClosed && socket != null) emit(SessionEvent.SocketClosed(code, reason))
+            onSocketLost()
+        }
+
+        override fun onFailure(cause: Throwable) {
+            if (!isClosed && socket != null) {
+                emit(SessionEvent.SocketClosed(FAILURE_CLOSE, cause.message ?: cause::class.simpleName ?: "failure"))
+            }
+            onSocketLost()
+        }
     }
 
     public companion object {
@@ -415,6 +532,28 @@ public class PartySession(
         /** The retry loop stops after this, even if the config names a longer grace. */
         public const val MAX_GRACE_CEILING_MS: Long = 5 * 60_000
         public const val NORMAL_CLOSE: Int = 1000
+
+        /** How long a verification ping may wait for its pong; 3 s, injectable. */
+        public const val DEFAULT_VERIFICATION_TIMEOUT_MS: Long = 3_000
+
+        /** The close code used when a verification ping gets no pong. */
+        public const val VERIFICATION_TIMEOUT_CLOSE: Int = 4000
+        public const val VERIFICATION_TIMEOUT_REASON: String = "verification ping timed out"
+        /** A transport failure has no close frame, so the log uses -1. */
+        public const val FAILURE_CLOSE: Int = -1
+
+        /** The rejoin refused with 404; the party no longer exists. */
+        public const val REASON_PARTY_NOT_FOUND: String = "party not found"
+        /** The rejoin refused with 401; the token is void. */
+        public const val REASON_BAD_TOKEN: String = "bad token"
+        /** The clear reason for a session that ended while the app was away. */
+        public const val PARTY_ENDED_AWAY_REASON: String = "Party ended while you were away"
+
+        /**
+         * The `clientMs` marker of a verification ping. A normal ping carries a
+         * small clock value, so this value can never collide with one.
+         */
+        public const val VERIFICATION_CLIENT_MS: Long = -1
 
         private val BACKOFF_MS = longArrayOf(1_000, 2_000, 4_000, 8_000, 15_000)
 

@@ -6,6 +6,7 @@ import dev.listenhub.client.protocol.Member
 import dev.listenhub.client.session.ChatResult
 import dev.listenhub.client.session.ConnectionState
 import dev.listenhub.client.session.ControlAction
+import dev.listenhub.client.session.PartySession
 import dev.listenhub.client.session.SessionEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
@@ -14,6 +15,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -121,6 +123,59 @@ class PartyViewModelTest {
         assertTrue(session.controls.contains(ControlAction.Play(null)))
         assertTrue(session.controls.contains(ControlAction.Pause(null)))
         assertTrue(vm.ui.value.playback.playerPositionMs >= 10_000)
+    }
+
+    @Test
+    fun `foreground mapping offers reconnect and logs the resume events`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val session = FakeSessionPort()
+        val lifecycle = MutableSharedFlow<String>(extraBufferCapacity = 8)
+        val vm = PartyViewModel(
+            session = session,
+            serverLabel = "Hub",
+            externalScope = vmScope(),
+            tickMs = 0,
+            appLifecycle = lifecycle,
+        )
+        assertFalse(vm.ui.value.canReconnect)
+
+        session.connection.value = ConnectionState.Reconnecting(2)
+        assertTrue(vm.ui.value.canReconnect)
+        vm.reconnectNow()
+        assertEquals(1, session.foregroundCount)
+
+        lifecycle.tryEmit("app went to background")
+        lifecycle.tryEmit("app came to foreground")
+        session.emit(SessionEvent.SocketClosed(PartySession.VERIFICATION_TIMEOUT_CLOSE, "verification ping timed out"))
+        session.emit(SessionEvent.ReconnectScheduled(3, 4_000))
+        session.emit(SessionEvent.VerificationPingSent)
+        session.emit(SessionEvent.VerificationPong)
+        session.emit(SessionEvent.VerificationTimeout)
+        session.emit(SessionEvent.PartyEndedWhileAway)
+
+        val log = vm.ui.value.log
+        assertTrue(log.contains("app went to background"), log.toString())
+        assertTrue(log.contains("app came to foreground"), log.toString())
+        assertTrue(log.any { it == "socket closed (4000): verification ping timed out" }, log.toString())
+        assertTrue(log.any { it == "reconnect attempt 3, delay 4000 ms" }, log.toString())
+        assertTrue(log.contains("verification ping sent"))
+        assertTrue(log.contains("verification ping: pong"))
+        assertTrue(log.contains("verification ping: timeout"))
+        assertTrue(log.contains(PartySession.PARTY_ENDED_AWAY_REASON))
+        assertTrue(log.size <= PartyViewModel.MAX_LOG)
+    }
+
+    @Test
+    fun `a party that ended while away shows the reason and can reconnect`() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val session = FakeSessionPort()
+        val vm = partyViewModel(session)
+
+        session.connection.value = ConnectionState.Closed(PartySession.PARTY_ENDED_AWAY_REASON)
+
+        assertEquals("Closed: Party ended while you were away", vm.ui.value.connectionText)
+        assertEquals(PartySession.PARTY_ENDED_AWAY_REASON, vm.ui.value.closedReason)
+        assertTrue(vm.ui.value.canReconnect)
     }
 
     @Test
