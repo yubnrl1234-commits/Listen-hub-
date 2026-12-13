@@ -1,0 +1,305 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import {
+  LIMITS,
+  buildPayload,
+  checkAddress,
+  payloadBytes,
+  signEnvelope,
+  toBase64Url,
+  validateRegistry,
+  verifySignedRegistry,
+} from "../scripts/lib/registry.mjs";
+
+const root = new URL("..", import.meta.url).pathname;
+const serversPath = join(root, "registry/servers.json");
+const vectorPath = join(root, "docs/registry-test-vector.json");
+const keygenPath = join(root, "scripts/registry-keygen.mjs");
+const signPath = join(root, "scripts/registry-sign.mjs");
+const validatePath = join(root, "scripts/registry-validate.mjs");
+
+const vector = JSON.parse(readFileSync(vectorPath, "utf8"));
+const publicKeys = vector.publicKeys;
+
+interface Entry {
+  [field: string]: unknown;
+}
+
+function entry(over: Entry = {}): Entry {
+  return {
+    id: "test-hub-1",
+    label: "Test hub",
+    address: "https://hub.example.test",
+    region: "global",
+    tier: "official",
+    status: "active",
+    operator: "maintainer",
+    ...over,
+  };
+}
+
+function rulesOf(servers: Entry[]): string[] {
+  return validateRegistry({ servers }).map((problem: { rule: string }) => problem.rule);
+}
+
+function one(over: Entry): string[] {
+  return rulesOf([entry(over)]);
+}
+
+function verify(text: unknown, options: { now?: number; minSeq?: number } = {}) {
+  return verifySignedRegistry({
+    text,
+    keys: publicKeys,
+    now: options.now ?? vector.now,
+    minSeq: options.minSeq ?? 0,
+  });
+}
+
+describe("registry source file", () => {
+  it("the published servers.json follows every rule", () => {
+    const document = JSON.parse(readFileSync(serversPath, "utf8"));
+    expect(validateRegistry(document)).toEqual([]);
+    expect(document.servers[0].id).toBe("cloudflare-main");
+    expect(document.servers[0].tier).toBe("official");
+  });
+
+  it("the validate CLI accepts the published file", () => {
+    const output = execFileSync(process.execPath, [validatePath], { encoding: "utf8", cwd: root });
+    expect(output).toContain("OK registry/servers.json");
+  });
+});
+
+describe("entry rules", () => {
+  it("accepts a minimal valid entry and unknown extra fields", () => {
+    expect(rulesOf([entry()])).toEqual([]);
+    expect(rulesOf([entry({ note: "ignored", homepage: "https://example.test" })])).toEqual([]);
+  });
+
+  it("checks the id format", () => {
+    for (const id of ["ab", "a".repeat(33), "Upper", "has space", "under_score", "dot.dot"]) {
+      expect(one({ id }), `id ${id}`).toContain("id-format");
+    }
+    for (const id of ["abc", "a-b-1", "a".repeat(32)]) {
+      expect(one({ id }), `id ${id}`).toEqual([]);
+    }
+  });
+
+  it("checks the label length in characters", () => {
+    expect(one({ label: "" })).toContain("label-length");
+    expect(one({ label: "a".repeat(41) })).toContain("label-length");
+    expect(one({ label: "é".repeat(40) })).toEqual([]);
+    expect(one({ label: "a".repeat(40) })).toEqual([]);
+  });
+
+  it("checks the region length", () => {
+    expect(one({ region: "" })).toContain("region-length");
+    expect(one({ region: "x".repeat(25) })).toContain("region-length");
+    expect(one({ region: "in" })).toEqual([]);
+  });
+
+  it("checks tier and status values", () => {
+    expect(one({ tier: "partner" })).toContain("tier-value");
+    expect(one({ status: "paused" })).toContain("status-value");
+    expect(one({ tier: "community" })).toEqual([]);
+    expect(one({ status: "inactive" })).toEqual([]);
+  });
+
+  it("checks the operator handle", () => {
+    expect(one({ operator: "" })).toContain("operator-format");
+    expect(one({ operator: "bad name" })).toContain("operator-format");
+    expect(one({ operator: "a".repeat(40) })).toContain("operator-format");
+    expect(one({ operator: "A-b-1" })).toEqual([]);
+  });
+
+  it("names a missing field", () => {
+    const missing = entry();
+    delete missing.address;
+    expect(rulesOf([missing])).toContain("field-address");
+  });
+
+  it("rejects an entry that is not an object", () => {
+    expect(rulesOf(["nope" as unknown as Entry])).toContain("entry-object");
+  });
+});
+
+describe("address rules", () => {
+  const rejected: Array<[string, string]> = [
+    ["http://hub.example.test", "address-https"],
+    ["ftp://hub.example.test", "address-https"],
+    ["https://203.0.113.7", "address-ip-literal"],
+    ["https://203.0.113.7:8443/path", "address-ip-literal"],
+    ["https://[2001:db8::1]", "address-ip-literal"],
+    ["https://localhost:8443", "address-localhost"],
+    ["https://hub.local", "address-private-suffix"],
+    ["https://hub.internal", "address-private-suffix"],
+    ["https://hub.lan", "address-private-suffix"],
+    ["https://hub.home.arpa", "address-private-suffix"],
+    ["https://user:pass@hub.example.test", "address-credentials"],
+    ["https://user@hub.example.test", "address-credentials"],
+    ["https://hub.example.test/?a=1", "address-query-fragment"],
+    ["https://hub.example.test/#frag", "address-query-fragment"],
+    ["", "address-required"],
+    ["not a url", "address-https"],
+  ];
+
+  it.each(rejected)("rejects %s", (address, rule) => {
+    expect(one({ address })).toContain(rule);
+  });
+
+  it("accepts a port, a path and an uppercase host", () => {
+    expect(one({ address: "https://hub.example.test:8443/rooms" })).toEqual([]);
+    expect(one({ address: "https://HUB.Example.TEST" })).toEqual([]);
+  });
+
+  it("normalises the host and drops the trailing slash", () => {
+    expect(checkAddress("https://HUB.Example.TEST:443/")).toEqual({
+      ok: true,
+      value: "https://hub.example.test",
+      host: "hub.example.test",
+    });
+    expect(checkAddress("https://hub.example.test:8443/rooms/").value).toBe(
+      "https://hub.example.test:8443/rooms",
+    );
+    expect(checkAddress("http://hub.example.test")).toMatchObject({ ok: false, rule: "address-https" });
+  });
+});
+
+describe("list rules", () => {
+  it("rejects a duplicate id", () => {
+    expect(rulesOf([entry(), entry({ address: "https://other.example.test" })])).toContain("duplicate-id");
+  });
+
+  it("rejects a duplicate normalised address", () => {
+    expect(
+      rulesOf([entry(), entry({ id: "test-hub-2", address: "https://HUB.example.TEST/" })]),
+    ).toContain("duplicate-address");
+  });
+
+  it("allows two active servers per operator and rejects the third", () => {
+    const two = [
+      entry({ id: "hub-a", address: "https://a.example.test" }),
+      entry({ id: "hub-b", address: "https://b.example.test" }),
+    ];
+    expect(rulesOf(two)).toEqual([]);
+    expect(
+      rulesOf([...two, entry({ id: "hub-c", address: "https://c.example.test" })]),
+    ).toContain("operator-active-limit");
+  });
+
+  it("does not count inactive servers against the operator limit", () => {
+    const list = [
+      entry({ id: "hub-a", address: "https://a.example.test" }),
+      entry({ id: "hub-b", address: "https://b.example.test" }),
+      entry({ id: "hub-c", address: "https://c.example.test", status: "inactive" }),
+    ];
+    expect(rulesOf(list)).toEqual([]);
+  });
+
+  it("rejects more than 200 servers", () => {
+    const list = Array.from({ length: LIMITS.maxServers + 1 }, (_, index) =>
+      entry({
+        id: `hub-${index}`,
+        address: `https://hub-${index}.example.test`,
+        operator: `operator-${index}`,
+      }),
+    );
+    expect(rulesOf(list)).toContain("too-many-servers");
+  });
+});
+
+describe("signing and verification", () => {
+  it("signs a payload and reads it back", () => {
+    const now = Date.parse("2026-12-02T00:00:00Z");
+    const payload = buildPayload({ servers: [entry()], now });
+    const envelope = signEnvelope(payloadBytes(payload), {
+      privateKey: vector.privateKey,
+      keyId: vector.keyId,
+    });
+    const result = verify(JSON.stringify(envelope), { now });
+    expect(result.ok).toBe(true);
+    expect(result.seq).toBe(payload.seq);
+    expect(result.servers).toHaveLength(1);
+    expect(result.skipped).toEqual([]);
+    expect(result.stale).toBe(false);
+  });
+
+  it("refuses a payload signed with another key", () => {
+    const now = Date.parse("2026-12-02T00:00:00Z");
+    const payload = buildPayload({ servers: [entry()], now });
+    const envelope = signEnvelope(payloadBytes(payload), {
+      privateKey: vector.privateKey,
+      keyId: vector.keyId,
+    });
+    envelope.sig = toBase64Url(Buffer.alloc(70, 1));
+    expect(verify(JSON.stringify(envelope), { now })).toMatchObject({
+      ok: false,
+      error: { code: "signature-invalid" },
+    });
+  });
+
+  it("signs and verifies through the CLI", () => {
+    const dir = mkdtempSync(join(tmpdir(), "registry-sign-"));
+    try {
+      const out = join(dir, "servers.signed.json");
+      execFileSync(
+        process.execPath,
+        [signPath, "--now", String(vector.now), "--out", out],
+        {
+          cwd: root,
+          encoding: "utf8",
+          env: { ...process.env, REGISTRY_SIGNING_KEY: vector.privateKey, REGISTRY_KEY_ID: vector.keyId },
+        },
+      );
+      const result = verify(readFileSync(out, "utf8"));
+      expect(result.ok).toBe(true);
+      expect(result.servers.map((server: Entry) => server.id)).toEqual(["cloudflare-main"]);
+      expect(result.seq).toBe(Math.floor(vector.now / 1000));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("shared test vector", () => {
+  it("warns that the key pair is test-only", () => {
+    expect(vector.warning.toLowerCase()).toContain("test-only");
+    expect(vector.privateKey).toBeTruthy();
+  });
+
+  for (const testCase of vector.cases) {
+    it(testCase.name, () => {
+      const text = testCase.generator === "oversize" ? "x".repeat(300 * 1024) : testCase.input;
+      const result = verify(text, { now: testCase.now, minSeq: testCase.minSeq });
+      const expected = testCase.expect;
+      if (expected.ok) {
+        expect(result.ok, JSON.stringify(result)).toBe(true);
+        expect(result.servers).toHaveLength(expected.servers);
+        expect(result.skipped).toHaveLength(expected.skipped);
+        expect(result.stale).toBe(expected.stale);
+      } else {
+        expect(result.ok).toBe(false);
+        expect(result.error.code).toBe(expected.error);
+      }
+    });
+  }
+});
+
+describe("keygen script", () => {
+  it("prints the keys and writes no file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "registry-keygen-"));
+    try {
+      const output = execFileSync(process.execPath, [keygenPath], { encoding: "utf8", cwd: dir });
+      expect(output).toContain("Key id suggestion: k1");
+      expect(output).toContain("publicKey");
+      expect(output).toContain("REGISTRY_SIGNING_KEY");
+      expect(output).toContain("never commit or share it");
+      expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

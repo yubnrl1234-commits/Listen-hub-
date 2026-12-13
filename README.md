@@ -48,6 +48,13 @@ the frame to the room. It never holds a key and never sees plaintext, and it
 stores neither. The frame, the validation order and the client guidance are in
 [docs/PROTOCOL.md](docs/PROTOCOL.md) section 13.
 
+## Server registry
+
+A signed list of hubs that an app can fetch and add to its server list. The
+format, the rules and the client verification are in
+[docs/REGISTRY.md](docs/REGISTRY.md). How to add a server, and how the maintainer
+signs the list, is in [registry/README.md](registry/README.md).
+
 ## Live check
 
 `scripts/live-check.mjs` checks a running hub end to end: health, party
