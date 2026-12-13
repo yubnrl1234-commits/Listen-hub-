@@ -1,8 +1,10 @@
 package dev.listenhub.client.pool
 
+import dev.listenhub.client.net.ApiResult
 import dev.listenhub.client.net.HubApi
 import dev.listenhub.client.net.OkHttpHubSocketFactory
 import dev.listenhub.client.net.ServerAddress
+import dev.listenhub.client.protocol.IdentityRequest
 import dev.listenhub.client.session.ConnectionState
 import dev.listenhub.client.session.PartySession
 import java.io.File
@@ -40,16 +42,13 @@ class PoolIntegrationTest {
             "hub build output missing at ${server.path}; run `npm ci && npm run build` in the repository root",
         )
 
-        val port = ServerSocket(0).use { it.localPort }
-        val process = ProcessBuilder("node", server.path)
-            .directory(root)
-            .redirectErrorStream(true)
-            .apply {
-                environment()["PORT"] = port.toString()
-                environment()["JAM_CREATE_RATE_PER_MINUTE"] = "100"
-                environment()["JAM_MAX_PARTIES"] = "10"
-            }
-            .start()
+        val port = freePort()
+        val process = startHub(
+            root,
+            server,
+            port,
+            mapOf("JAM_CREATE_RATE_PER_MINUTE" to "100", "JAM_MAX_PARTIES" to "10"),
+        )
 
         val deadPort = ServerSocket(0).use { it.localPort }
         val dead = poolEntry("http://127.0.0.1:$deadPort", "dead", enabled = true)
@@ -96,6 +95,93 @@ class PoolIntegrationTest {
             process.destroy()
         }
     }
+
+    @Test
+    fun `a hub at its soft limit is Full and the pool creates on the next hub`() = runBlocking {
+        val root = File("..").canonicalFile
+        val server = File(root, "dist/adapters/node/server.js")
+        assumeTrue(
+            server.isFile,
+            "hub build output missing at ${server.path}; run `npm ci && npm run build` in the repository root",
+        )
+
+        val fullPort = freePort()
+        val sparePort = freePort()
+        val fullProcess = startHub(
+            root,
+            server,
+            fullPort,
+            mapOf(
+                "JAM_MAX_PARTIES" to "2",
+                "JAM_SOFT_RATIO" to "0.5",
+                "JAM_MAX_CONNECTIONS" to "0",
+                "JAM_CREATE_RATE_PER_MINUTE" to "100",
+            ),
+        )
+        val spareProcess = startHub(
+            root,
+            server,
+            sparePort,
+            mapOf("JAM_MAX_PARTIES" to "10", "JAM_CREATE_RATE_PER_MINUTE" to "100"),
+        )
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            awaitHealth(fullPort)
+            awaitHealth(sparePort)
+            val api = HubApi()
+            val full = poolEntry("http://127.0.0.1:$fullPort", "full")
+            val spare = poolEntry("http://127.0.0.1:$sparePort", "spare")
+
+            // One party fills the soft limit of the first hub: 1 of 2 is 0.5.
+            val filler = api.create(
+                full.address,
+                IdentityRequest("u_fill", "d_fill", "Filler"),
+            )
+            assertTrue(filler is ApiResult.Success)
+
+            val pool = ServerPool(
+                scope = scope,
+                store = InMemoryServerListStore(listOf(full, spare)),
+                api = api,
+                httpClient = OkHttpClient(),
+                timeSource = TimeSource.Monotonic,
+                // The preferred server wins the selection inside this margin.
+                options = PoolOptions(switchMarginMs = 5_000),
+                socketFactory = OkHttpHubSocketFactory(),
+            )
+
+            val created = assertIs<PoolCreateResult.Created>(pool.createParty("Alice"))
+
+            assertEquals(spare.address, created.entry.address)
+            assertEquals(
+                listOf(full.address.httpBaseUrl, spare.address.httpBaseUrl),
+                created.attemptedServers.map { it.address.httpBaseUrl },
+            )
+            val status = pool.servers.value.first { it.entry.address == full.address }.status
+            assertIs<ServerStatus.Full>(status)
+            created.session.leave()
+        } finally {
+            scope.cancel()
+            fullProcess.destroy()
+            spareProcess.destroy()
+        }
+    }
+
+    private fun freePort(): Int = ServerSocket(0).use { it.localPort }
+
+    private fun startHub(
+        root: File,
+        server: File,
+        port: Int,
+        env: Map<String, String>,
+    ): Process = ProcessBuilder("node", server.path)
+        .directory(root)
+        .redirectErrorStream(true)
+        .apply {
+            environment()["PORT"] = port.toString()
+            env.forEach { (name, value) -> environment()[name] = value }
+        }
+        .start()
 
     private suspend fun await(timeoutMs: Long, check: () -> Boolean) {
         withTimeout(timeoutMs) {

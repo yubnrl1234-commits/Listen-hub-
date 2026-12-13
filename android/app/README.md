@@ -33,8 +33,9 @@ The workflow `android-app.yml` uploads the APK as the artifact
 ### Servers (start screen)
 
 - A list of servers: label, address, a dot in the latency colour (gray for
-  unknown or down, green under 100 ms, amber up to 250 ms, red above), the
-  latency in ms or the reason the server is down, and an enable switch.
+  unknown or down, green under 100 ms, amber up to 250 ms, red above, purple for
+  a full server), the latency in ms or the reason the server is down, the load
+  percentage when the server reports it, and an enable switch.
 - The best server is marked `best`.
 - `Add server` opens a dialog with a label and an address. The address is
   checked with `ServerAddress`, so only `http://` and `https://` are accepted.
@@ -71,6 +72,15 @@ The workflow `android-app.yml` uploads the APK as the artifact
 The session lives in the party screen's ViewModel, so a rotation keeps it. The
 app adds no foreground service. When the session closes, a banner names the
 reason and offers a button back to the Servers screen.
+
+## Capacity and reserve
+
+The Servers screen shows a `Full` row in its own purple colour when a server
+reports a load ratio at or above 0.75. The row also shows the ratio as a
+percentage, for example `Full · 80%`. A full server is still reachable, but
+`Create party` tries it only after every other server failed. A `server_full`
+answer marks that server full for 60 s and the create falls back to the next
+one. Joining always uses the address from the invite.
 
 ## Background behavior
 

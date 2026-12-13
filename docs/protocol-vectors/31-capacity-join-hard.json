@@ -1,0 +1,13 @@
+{
+  "name": "Join and rejoin refused at the hard limit",
+  "description": "With max_connections 2 and hard_ratio 1.0, the second member already reaches the hard limit. A new join and a rejoin with a valid token both answer 503 server_full; the existing member stays in the party.",
+  "config": { "max_connections": 2, "max_parties": 0, "soft_ratio": 0.5, "hard_ratio": 1.0, "create_rate_per_minute": 0 },
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"you":{"displayName":"Bob"}}}},
+    {"do":"http","as":"C","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_carol","deviceId":"d_carol","displayName":"Carol"},"expect":{"status":503,"body":{"error":"server_full","message":"The party server is busy. Please try again in a few minutes."}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","headers":{"Authorization":"Bearer <token:B>"},"body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":503,"body":{"error":"server_full"}}},
+    {"do":"http","as":"A","method":"GET","path":"/api/parties/<code>/preview","expect":{"status":200,"body":{"memberCount":2,"maxMembers":5}}}
+  ]
+}

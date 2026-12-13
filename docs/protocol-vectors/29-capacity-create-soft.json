@@ -1,0 +1,12 @@
+{
+  "name": "Create refused at the soft limit",
+  "description": "With max_parties 2 and soft_ratio 0.5, one party already reaches the soft limit. Every further create is refused with the existing 503 server_full body.",
+  "config": { "max_parties": 2, "soft_ratio": 0.5, "create_rate_per_minute": 0 },
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties","body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":503,"body":{"error":"server_full","message":"The party server is busy. Please try again in a few minutes."}}},
+    {"do":"http","as":"C","method":"POST","path":"/api/parties","body":{"userId":"u_carol","deviceId":"d_carol","displayName":"Carol"},"expect":{"status":503,"body":{"error":"server_full"}}},
+    {"do":"http","as":"A","method":"GET","path":"/healthz","expect":{"status":200,"body":{"ok":true,"load":{"rooms":1,"connections":1,"maxRooms":2,"maxConnections":0,"ratio":0.5}}}}
+  ]
+}

@@ -19,6 +19,7 @@ fun colorFor(tone: BadgeTone): Color = when (tone) {
     BadgeTone.Green -> Color(0xFF2E7D32)
     BadgeTone.Amber -> Color(0xFFE6A700)
     BadgeTone.Red -> Color(0xFFC62828)
+    BadgeTone.Full -> Color(0xFF6A1B9A)
 }
 
 /** The text of the latency chip. */

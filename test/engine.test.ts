@@ -150,6 +150,141 @@ describe("engine lifecycle", () => {
   });
 });
 
+describe("capacity reserve", () => {
+  function capacityEngine(config: Record<string, unknown>) {
+    const clock = clockFrom();
+    const engine = createEngine({
+      config: { create_rate_per_minute: 0, state_heartbeat_ms: 60000, ...config } as never,
+      now: clock.now,
+      random: seeded(),
+    });
+    return { engine, clock };
+  }
+
+  function create(engine: ReturnType<typeof createEngine>, name: string) {
+    return engine.httpRequest({
+      method: "POST",
+      path: "/api/parties",
+      body: { userId: `u_${name}`, deviceId: `d_${name}`, displayName: name },
+    });
+  }
+
+  function join(engine: ReturnType<typeof createEngine>, code: string, name: string, token?: string) {
+    return engine.httpRequest({
+      method: "POST",
+      path: `/api/parties/${code}/join`,
+      headers: token === undefined ? {} : { Authorization: `Bearer ${token}` },
+      body: { userId: `u_${name}`, deviceId: `d_${name}`, displayName: name },
+    });
+  }
+
+  test("new settings have defaults and bounds", () => {
+    const config = resolveConfig({});
+    expect(config.max_connections).toBe(0);
+    expect(config.soft_ratio).toBe(0.75);
+    expect(config.hard_ratio).toBe(0.9);
+    expect(resolveConfig({ max_connections: 1_000_000 }).max_connections).toBe(1_000_000);
+    expect(() => resolveConfig({ max_connections: 1_000_001 })).toThrow(ConfigError);
+    expect(() => resolveConfig({ max_connections: -1 })).toThrow(ConfigError);
+    expect(() => resolveConfig({ max_connections: 1.5 })).toThrow(ConfigError);
+    expect(() => resolveConfig({ soft_ratio: 0.49 })).toThrow(ConfigError);
+    expect(() => resolveConfig({ soft_ratio: 1.01 })).toThrow(ConfigError);
+    expect(() => resolveConfig({ hard_ratio: 0.7 })).toThrow(ConfigError);
+    expect(resolveConfig({ soft_ratio: 0.6, hard_ratio: 0.6 }).hard_ratio).toBe(0.6);
+    expect(resolveConfig({ soft_ratio: 1, hard_ratio: 1 }).hard_ratio).toBe(1);
+  });
+
+  test("a create is refused at the soft party limit", () => {
+    const { engine } = capacityEngine({ max_parties: 2, soft_ratio: 0.5 });
+    expect(create(engine, "a").response.status).toBe(201);
+    const refused = create(engine, "b").response;
+    expect(refused.status).toBe(503);
+    expect(refused.body).toEqual({
+      error: "server_full",
+      message: "The party server is busy. Please try again in a few minutes.",
+    });
+  });
+
+  test("a create is refused at the soft connection limit", () => {
+    const { engine } = capacityEngine({ max_parties: 0, max_connections: 4, soft_ratio: 0.5 });
+    expect(create(engine, "a").response.status).toBe(201);
+    expect(create(engine, "b").response.status).toBe(201);
+    expect(create(engine, "c").response.status).toBe(503);
+  });
+
+  test("joins stay open between soft and hard, and stop at hard", () => {
+    const { engine } = capacityEngine({
+      max_parties: 0,
+      max_connections: 4,
+      soft_ratio: 0.5,
+      hard_ratio: 1,
+    });
+    const created = create(engine, "a").response;
+    expect(created.status).toBe(201);
+    const code = (created.body as { code: string }).code;
+    expect(join(engine, code, "b").response.status).toBe(200);
+    expect(join(engine, code, "c").response.status).toBe(200);
+    expect(join(engine, code, "d").response.status).toBe(200);
+    const refused = join(engine, code, "e").response;
+    expect(refused.status).toBe(503);
+    expect((refused.body as { error: string }).error).toBe("server_full");
+  });
+
+  test("a rejoin by token is refused at the hard limit", () => {
+    const { engine } = capacityEngine({
+      max_parties: 0,
+      max_connections: 2,
+      soft_ratio: 0.5,
+      hard_ratio: 1,
+    });
+    const code = (create(engine, "a").response.body as { code: string }).code;
+    const bob = join(engine, code, "b").response;
+    expect(bob.status).toBe(200);
+    const token = (bob.body as { token: string }).token;
+    const refused = join(engine, code, "b", token).response;
+    expect(refused.status).toBe(503);
+    expect((refused.body as { error: string }).error).toBe("server_full");
+  });
+
+  test("healthz reports the load only when a limit is set", () => {
+    const limited = capacityEngine({ max_parties: 2, max_connections: 100, soft_ratio: 0.5 });
+    create(limited.engine, "a");
+    const body = limited.engine.httpRequest({ method: "GET", path: "/healthz" }).response.body;
+    expect(body).toEqual({
+      ok: true,
+      serverMs: 0,
+      load: { rooms: 1, connections: 1, maxRooms: 2, maxConnections: 100, ratio: 0.5 },
+    });
+
+    const plain = capacityEngine({ max_parties: 0, max_connections: 0 });
+    expect(plain.engine.httpRequest({ method: "GET", path: "/healthz" }).response.body).toEqual({
+      ok: true,
+      serverMs: 0,
+    });
+  });
+
+  test("the ratio is the larger of the room and connection shares", () => {
+    const { engine } = capacityEngine({ max_parties: 10, max_connections: 4, soft_ratio: 0.5 });
+    const created = create(engine, "a").response;
+    const code = (created.body as { code: string }).code;
+    join(engine, code, "b");
+    const body = engine.httpRequest({ method: "GET", path: "/healthz" }).response.body as {
+      load: { rooms: number; connections: number; ratio: number };
+    };
+    expect(body.load.rooms).toBe(1);
+    expect(body.load.connections).toBe(2);
+    expect(body.load.ratio).toBe(0.5);
+  });
+
+  test("unset limits keep the old create and join behavior", () => {
+    const { engine } = capacityEngine({});
+    expect(create(engine, "a").response.status).toBe(201);
+    expect(create(engine, "b").response.status).toBe(201);
+    const code = (create(engine, "c").response.body as { code: string }).code;
+    expect(join(engine, code, "d").response.status).toBe(200);
+  });
+});
+
 function seeded(): () => number {
   let state = 42;
   return () => {

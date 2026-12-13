@@ -31,6 +31,15 @@ npm run build
 npm start
 ```
 
+## Capacity and reserve
+
+A hub can keep spare room for joins. `max_parties` and the optional
+`max_connections` have a soft and a hard share: a create is refused with
+`server_full` at the soft share, and a join only at the hard share. With a
+limit set, `/healthz` also reports the current load. See
+[docs/PROTOCOL.md](docs/PROTOCOL.md) section 4a and the settings table for the
+exact rules. The Android client shows a full server and creates on another one.
+
 ## Live check
 
 `scripts/live-check.mjs` checks a running hub end to end: health, party

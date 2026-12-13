@@ -3,8 +3,8 @@ package dev.listenhub.app.data
 import dev.listenhub.client.clock.LatencyLevel
 import dev.listenhub.client.net.ServerAddress
 
-/** The four dot colours of the design: gray, green, amber, red. */
-enum class BadgeTone { Gray, Green, Amber, Red }
+/** The dot colours of the design, plus Full for a server near its capacity. */
+enum class BadgeTone { Gray, Green, Amber, Red, Full }
 
 /** Maps a latency level to a tone. Unknown or down is gray. */
 fun toneFor(level: LatencyLevel): BadgeTone = when (level) {

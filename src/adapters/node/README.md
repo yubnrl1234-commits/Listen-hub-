@@ -40,6 +40,9 @@ are an extension of this repository and use the same `JAM_` prefix.
 | `JAM_MAX_UPCOMING_QUEUE` | `25` | songs waiting after the current one |
 | `JAM_MAX_QUEUE_LENGTH` | `1 + max_upcoming` | hard queue cap for `setQueue` |
 | `JAM_MAX_PARTIES` | `50` | service-wide party count, `0` is unlimited |
+| `JAM_MAX_CONNECTIONS` | `0` | service-wide member records, `0` is unlimited |
+| `JAM_SOFT_RATIO` | `0.75` | a create is refused at this share of a limit |
+| `JAM_HARD_RATIO` | `0.9` | a join is refused at this share of `max_connections` |
 | `JAM_CREATE_RATE_PER_MINUTE` | `2` | new parties per client IP per minute, `0` disables |
 | `JAM_RATE_LIMIT_MAX_ENTRIES` | `10000` | IPs tracked by the creation limit |
 | `JAM_REQUEST_MAX_BYTES` | `16384` | REST body limit |
@@ -62,6 +65,32 @@ Example:
 
 ```sh
 PORT=9000 JAM_ALLOWED_ORIGINS=https://app.example.org JAM_CHAT_MAX_LENGTH=500 npm start
+```
+
+## Capacity and reserve
+
+Two optional limits keep spare capacity for joins. The limits apply only when
+set; with `JAM_MAX_PARTIES=0` and `JAM_MAX_CONNECTIONS=0` nothing changes.
+
+- `JAM_MAX_PARTIES` caps the party count. `JAM_MAX_CONNECTIONS` caps member
+  records, measured across every party, whether or not a socket is open.
+- A create is refused with the existing `503 server_full` once the party count
+  reaches `JAM_SOFT_RATIO` of `max_parties`, or the connection count reaches
+  `JAM_SOFT_RATIO` of `max_connections`. The default is 0.75.
+- A join, and a rejoin with a token, is refused with `503 server_full` only once
+  the connection count reaches `JAM_HARD_RATIO` of `max_connections`. The
+  default is 0.9 and it must be at least `JAM_SOFT_RATIO`. Joins between the two
+  ratios succeed, so a busy server still accepts its invitees.
+- `/healthz` adds `load` when a limit is set: `rooms`, `connections`,
+  `maxRooms`, `maxConnections` and `ratio`, the larger of the room and
+  connection shares. Without a limit the body is unchanged.
+
+A client can read `ratio` and create a new room on a server below its soft
+ratio. The Android client does this: it shows a `Full` server and uses it only
+when every other server failed.
+
+```sh
+JAM_MAX_PARTIES=40 JAM_MAX_CONNECTIONS=400 JAM_SOFT_RATIO=0.7 JAM_HARD_RATIO=0.9 npm start
 ```
 
 ## Behind a reverse proxy or tunnel

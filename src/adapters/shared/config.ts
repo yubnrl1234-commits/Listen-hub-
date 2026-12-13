@@ -35,6 +35,7 @@ const INT_ENV: Record<string, keyof EngineConfig> = {
   JAM_MAX_UPCOMING_QUEUE: "max_upcoming",
   JAM_MAX_QUEUE_LENGTH: "max_queue_length",
   JAM_MAX_PARTIES: "max_parties",
+  JAM_MAX_CONNECTIONS: "max_connections",
   JAM_CREATE_RATE_PER_MINUTE: "create_rate_per_minute",
   JAM_RATE_LIMIT_MAX_ENTRIES: "rate_limit_max_entries",
   JAM_REQUEST_MAX_BYTES: "request_max_bytes",
@@ -49,6 +50,14 @@ const INT_ENV: Record<string, keyof EngineConfig> = {
   JAM_CHAT_RATE_COUNT: "chat_rate_count",
   JAM_CHAT_RATE_WINDOW_MS: "chat_rate_window_ms",
 };
+
+/** Number settings of the capacity extension, with their inclusive bounds. */
+const RATIO_ENV: Record<string, keyof EngineConfig> = {
+  JAM_SOFT_RATIO: "soft_ratio",
+  JAM_HARD_RATIO: "hard_ratio",
+};
+
+const MAX_CONNECTIONS_LIMIT = 1_000_000;
 
 /** Boolean settings. The chat flag only; the proxy flag has two names. */
 const BOOL_ENV: Record<string, keyof EngineConfig> = {
@@ -99,6 +108,24 @@ export function parseEnvConfig(env: Record<string, unknown> = {}): ParsedEnv {
     const value = parseInteger(name, raw, issues);
     if (value !== undefined) (settings as Record<string, unknown>)[key] = value;
   }
+  for (const [name, key] of Object.entries(RATIO_ENV)) {
+    const raw = read(env, name);
+    if (raw === undefined) continue;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) {
+      issues.push({ name, message: `${name} must be a number, got "${raw}"` });
+      continue;
+    }
+    (settings as Record<string, unknown>)[key] = value;
+  }
+  const maxConnections = (settings as Record<string, unknown>).max_connections;
+  if (typeof maxConnections === "number" && (maxConnections < 0 || maxConnections > MAX_CONNECTIONS_LIMIT)) {
+    issues.push({
+      name: "JAM_MAX_CONNECTIONS",
+      message: `JAM_MAX_CONNECTIONS must be between 0 and ${MAX_CONNECTIONS_LIMIT}`,
+    });
+    delete (settings as Record<string, unknown>).max_connections;
+  }
   for (const [name, key] of Object.entries(BOOL_ENV)) {
     const raw = read(env, name);
     if (raw === undefined) continue;
@@ -113,6 +140,20 @@ export function parseEnvConfig(env: Record<string, unknown> = {}): ParsedEnv {
       issues.push({ name: key, message: `${key} must be between ${min} and ${max}` });
       delete (settings as Record<string, unknown>)[key];
     }
+  }
+  const soft = (settings as Record<string, unknown>).soft_ratio;
+  if (typeof soft === "number" && (soft < 0.5 || soft > 1)) {
+    issues.push({ name: "JAM_SOFT_RATIO", message: "JAM_SOFT_RATIO must be between 0.5 and 1" });
+    delete (settings as Record<string, unknown>).soft_ratio;
+  }
+  const hard = (settings as Record<string, unknown>).hard_ratio;
+  const floor = typeof soft === "number" ? soft : 0.5;
+  if (typeof hard === "number" && (hard < floor || hard > 1)) {
+    issues.push({
+      name: "JAM_HARD_RATIO",
+      message: `JAM_HARD_RATIO must be between ${floor} and 1`,
+    });
+    delete (settings as Record<string, unknown>).hard_ratio;
   }
 
   const adapterTrust = read(env, "TRUST_PROXY");

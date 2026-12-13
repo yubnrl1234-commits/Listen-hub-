@@ -25,6 +25,10 @@ public data class PoolOptions(
     public val switchMarginMs: Long = SWITCH_MARGIN_MS,
     /** createParty tries at most this many servers. */
     public val maxCreateAttempts: Int = MAX_CREATE_ATTEMPTS,
+    /** A load ratio at or above this marks a server Full for room creation. */
+    public val softRatio: Double = SOFT_RATIO,
+    /** How long a server stays Full after a `server_full` create answer. */
+    public val fullForMs: Long = FULL_FOR_MS,
     /** Default interval of [ServerPool.startAutoRefresh]. Off until called. */
     public val autoRefreshIntervalMs: Long = AUTO_REFRESH_INTERVAL_MS,
 ) {
@@ -39,6 +43,10 @@ public data class PoolOptions(
         public const val SKIP_FOR_MS: Long = 60_000
         public const val SWITCH_MARGIN_MS: Long = 50
         public const val MAX_CREATE_ATTEMPTS: Int = 4
+        /** 0.75, the server-side default soft ratio. */
+        public const val SOFT_RATIO: Double = 0.75
+        /** 60 s, injectable through [PoolOptions.fullForMs]. */
+        public const val FULL_FOR_MS: Long = 60_000
         public const val AUTO_REFRESH_INTERVAL_MS: Long = 60_000
     }
 }
