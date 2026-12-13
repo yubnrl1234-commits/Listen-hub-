@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.listenhub.app.ui.LatencyBadge
@@ -42,6 +43,7 @@ fun PartyScreen(
     onNext: () -> Unit,
     onKick: (String) -> Unit,
     onSendChat: (String) -> Unit,
+    onReconnect: () -> Unit,
     onLeave: () -> Unit,
     onBackToServers: () -> Unit,
 ) {
@@ -69,11 +71,20 @@ fun PartyScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Text(
-                ui.connectionText,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(ui.connectionText, style = MaterialTheme.typography.bodyMedium)
+                    ui.closedReason?.let { reason ->
+                        Text("Reason: $reason", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (ui.canReconnect) {
+                    Button(onClick = onReconnect) { Text("Reconnect now") }
+                }
+            }
             if (ui.closedReason != null) {
                 ClosedBanner(ui.closedReason, onBackToServers)
             }

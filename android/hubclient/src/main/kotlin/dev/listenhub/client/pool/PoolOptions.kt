@@ -15,6 +15,8 @@ public data class PoolOptions(
     public val wakeRetryDelayMs: Long = WAKE_RETRY_DELAY_MS,
     /** Probe results older than this are stale. */
     public val freshForMs: Long = FRESH_FOR_MS,
+    /** [ServerPool.onForeground] probes again when the last results are older than this. */
+    public val foregroundStaleForMs: Long = FOREGROUND_STALE_FOR_MS,
     /** Consecutive failures before a server is skipped. */
     public val skipAfterFailures: Int = SKIP_AFTER_FAILURES,
     /** How long a server is skipped after [skipAfterFailures] failures. */
@@ -31,6 +33,8 @@ public data class PoolOptions(
         public const val FAST_PROBE_TIMEOUT_MS: Long = 1_000
         public const val WAKE_RETRY_DELAY_MS: Long = 3_000
         public const val FRESH_FOR_MS: Long = 60_000
+        /** 30 s, injectable through [PoolOptions.foregroundStaleForMs]. */
+        public const val FOREGROUND_STALE_FOR_MS: Long = 30_000
         public const val SKIP_AFTER_FAILURES: Int = 2
         public const val SKIP_FOR_MS: Long = 60_000
         public const val SWITCH_MARGIN_MS: Long = 50

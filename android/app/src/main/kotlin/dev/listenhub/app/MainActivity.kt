@@ -103,10 +103,17 @@ private fun ServersRoute(graph: AppGraph, onOpenParty: (PartyReady) -> Unit) {
 
 @Composable
 private fun PartyRoute(session: PartySession, serverLabel: String, entryId: Int, onExit: () -> Unit) {
+    val context = LocalContext.current
     val vm: PartyViewModel = viewModel(
         key = "party-$entryId",
         factory = viewModelFactory {
-            initializer { PartyViewModel(PartySessionPortImpl(session), serverLabel) }
+            initializer {
+                PartyViewModel(
+                    session = PartySessionPortImpl(session),
+                    serverLabel = serverLabel,
+                    appLifecycle = (context.applicationContext as ListenHubApp).graph.lifecycleEvents,
+                )
+            }
         },
     )
     val ui by vm.ui.collectAsState()
@@ -139,6 +146,7 @@ private fun PartyRoute(session: PartySession, serverLabel: String, entryId: Int,
         onNext = vm::next,
         onKick = vm::kick,
         onSendChat = vm::sendChat,
+        onReconnect = vm::reconnectNow,
         onLeave = {
             vm.leave()
             onExit()

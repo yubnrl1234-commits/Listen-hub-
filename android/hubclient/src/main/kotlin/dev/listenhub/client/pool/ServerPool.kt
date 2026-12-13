@@ -125,6 +125,19 @@ public class ServerPool(
         refresh()
     }
 
+    /**
+     * Call when the app returns to the foreground.
+     *
+     * When the last probe results are older than
+     * [PoolOptions.foregroundStaleForMs], the cache is cleared and every enabled
+     * server is probed again ([invalidate] does both). Fresh results are kept.
+     */
+    public suspend fun onForeground() {
+        val last = synchronized(lock) { lastProbeAtMs }
+        if (last != null && nowMs() - last < options.foregroundStaleForMs) return
+        invalidate()
+    }
+
     /** Adds a server unless the list already has that address. */
     public fun add(entry: ServerEntry) {
         synchronized(lock) {
@@ -324,7 +337,10 @@ public class ServerPool(
         synchronized(lock) {
             val now = nowMs()
             val list = entries
-            _servers.value = list.map { PoolServer(it, statuses[keyOf(it.address)] ?: ServerStatus.Unknown) }
+            _servers.value = list.map { entry ->
+                val status = statuses[keyOf(entry.address)] ?: ServerStatus.Unknown
+                PoolServer(entry, status, stale = isStale(status, now))
+            }
             val chosen = chooseBest(list, now)
             _best.value = chosen
             // A checking or down moment must not forget the previous best.
@@ -360,6 +376,16 @@ public class ServerPool(
     }
 
     private fun nowMs(): Long = startMark.elapsedNow().inWholeMilliseconds
+
+    /** True when the last result for [status] is older than the fresh window. */
+    private fun isStale(status: ServerStatus, now: Long): Boolean {
+        val checkedAt = when (status) {
+            is ServerStatus.Up -> status.checkedAtMs
+            is ServerStatus.Down -> status.checkedAtMs
+            else -> return false
+        }
+        return now - checkedAt > options.freshForMs
+    }
 
     private fun keyOf(address: ServerAddress): String = address.httpBaseUrl
 

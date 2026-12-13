@@ -99,6 +99,53 @@ class IntegrationTest {
         }
     }
 
+    @Test
+    fun `a silent dead socket is found on foreground and the session recovers`() = runBlocking {
+        val root = File("..").canonicalFile
+        val server = File(root, "dist/adapters/node/server.js")
+        assumeTrue(
+            server.isFile,
+            "hub build output missing at ${server.path}; run `npm ci && npm run build` in the repository root",
+        )
+
+        val port = ServerSocket(0).use { it.localPort }
+        val process = ProcessBuilder("node", server.path)
+            .directory(root)
+            .redirectErrorStream(true)
+            .apply {
+                environment()["PORT"] = port.toString()
+                environment()["JAM_CREATE_RATE_PER_MINUTE"] = "100"
+                environment()["JAM_MAX_PARTIES"] = "10"
+            }
+            .start()
+
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            awaitHealth(port)
+            val address = ServerAddress.parse("http://127.0.0.1:$port")
+            val factory = MutingSocketFactory(OkHttpHubSocketFactory())
+            val session = PartySession(scope, HubApi(), factory, verificationTimeoutMs = 1_000)
+
+            assertIs<ApiResult.Success<*>>(session.create(address, "Alice", deviceId = "resume_d_a"))
+            await(15_000) { session.connection.value is ConnectionState.Connected }
+
+            // The hub stops answering on this socket, with no close frame.
+            val before = assertNotNull(factory.current)
+            before.mute = true
+            session.onForeground()
+
+            await(15_000) {
+                val current = factory.current
+                current != null && current !== before && session.connection.value is ConnectionState.Connected
+            }
+            assertIs<ConnectionState.Connected>(session.connection.value)
+            assertTrue(session.latencyMs.value != null)
+        } finally {
+            scope.cancel()
+            process.destroy()
+        }
+    }
+
     private suspend fun await(timeoutMs: Long, check: () -> Boolean) {
         withTimeout(timeoutMs) {
             while (!check()) delay(25)
@@ -125,6 +172,39 @@ class IntegrationTest {
         @Volatile var current: RecordingSocket? = null
 
         override fun create(): HubSocket = RecordingSocket(inner.create()).also { current = it }
+    }
+
+    /** Wraps a socket and can drop every inbound frame, so the peer looks silently dead. */
+    private class MutingSocketFactory(private val inner: HubSocketFactory) : HubSocketFactory {
+        @Volatile var current: MutingSocket? = null
+
+        override fun create(): HubSocket = MutingSocket(inner.create()).also { current = it }
+    }
+
+    private class MutingSocket(private val socket: HubSocket) : HubSocket {
+        @Volatile var mute: Boolean = false
+
+        override fun connect(url: String, token: String, listener: HubSocket.Listener) =
+            socket.connect(
+                url,
+                token,
+                object : HubSocket.Listener {
+                    override fun onOpen() = listener.onOpen()
+                    override fun onMessage(text: String) {
+                        if (!mute) listener.onMessage(text)
+                    }
+                    override fun onClosed(code: Int, reason: String) {
+                        if (!mute) listener.onClosed(code, reason)
+                    }
+                    override fun onFailure(cause: Throwable) {
+                        if (!mute) listener.onFailure(cause)
+                    }
+                },
+            )
+
+        override fun send(text: String): Boolean = socket.send(text)
+
+        override fun close(code: Int, reason: String) = socket.close(code, reason)
     }
 
     private class RecordingSocket(val socket: HubSocket) : HubSocket {

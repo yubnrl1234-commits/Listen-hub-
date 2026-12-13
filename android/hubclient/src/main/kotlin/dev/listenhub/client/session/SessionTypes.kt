@@ -37,6 +37,30 @@ public sealed interface SessionEvent {
         public val reason: String,
         public val message: String?,
     ) : SessionEvent
+
+    /** The socket went away. [code] is -1 when the transport failed without a close frame. */
+    public data class SocketClosed(
+        public val code: Int,
+        public val reason: String,
+    ) : SessionEvent
+
+    /** The retry loop is about to wait [delayMs] before rejoin attempt [attempt]. */
+    public data class ReconnectScheduled(
+        public val attempt: Int,
+        public val delayMs: Long,
+    ) : SessionEvent
+
+    /** A verification ping is on the wire after the app returned to the foreground. */
+    public data object VerificationPingSent : SessionEvent
+
+    /** The verification ping came back, so the socket is alive. */
+    public data object VerificationPong : SessionEvent
+
+    /** No pong arrived in time, so the socket is treated as dead. */
+    public data object VerificationTimeout : SessionEvent
+
+    /** A rejoin was refused while the app was away: the party no longer exists or the token is void. */
+    public data object PartyEndedWhileAway : SessionEvent
 }
 
 /** The result of [PartySession.control]. */

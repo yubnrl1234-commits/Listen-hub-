@@ -72,6 +72,31 @@ The session lives in the party screen's ViewModel, so a rotation keeps it. The
 app adds no foreground service. When the session closes, a banner names the
 reason and offers a button back to the Servers screen.
 
+## Background behavior
+
+When the app goes to the background, Android may freeze it, stop its timers and
+drop its sockets without a close frame. The socket can look open while the hub
+no longer answers, and the cached server results can be hours old.
+
+What the app does on return:
+
+- A `ProcessLifecycleOwner` observer runs on `ON_START`. It calls
+  `pool.onForeground()` and, when a party session exists, `session.onForeground()`.
+- `session.onForeground()` retries a pending reconnect at once, or sends one
+  verification ping when the socket says it is connected. No pong within 3 s
+  closes the socket and rejoins at once.
+- `pool.onForeground()` probes again only when the last results are older than
+  30 s. A probe in its first attempt or wake-up retry shows `checking…`, and the
+  app marks results older than 60 s as stale.
+- The network callback calls `session.onNetworkChanged()` and `pool.invalidate()`.
+- The party screen shows the state with its reason and a `Reconnect now` button
+  while the state is not `Connected`. The Log tab records the app background and
+  foreground moments, socket closes, reconnect attempts, verification pings and
+  `Party ended while you were away`.
+
+This test app has no foreground service. A real app needs one, for example its
+playback service, to stay connected while it is in the background.
+
 ## Three ways to test
 
 1. **A hosted hub.** Add its `https://` address and join or create a party.

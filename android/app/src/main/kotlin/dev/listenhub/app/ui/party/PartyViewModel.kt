@@ -8,6 +8,7 @@ import dev.listenhub.client.protocol.Track
 import dev.listenhub.client.session.ChatResult
 import dev.listenhub.client.session.ConnectionState
 import dev.listenhub.client.session.ControlAction
+import dev.listenhub.client.session.PartySession
 import dev.listenhub.client.session.SendResult
 import dev.listenhub.client.session.SessionEvent
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,8 @@ class PartyViewModel(
     val player: FakePlayer = FakePlayer(),
     externalScope: CoroutineScope? = null,
     private val tickMs: Long = TICK_MS,
+    /** App-wide log lines, such as "app went to background". */
+    appLifecycle: SharedFlow<String>? = null,
 ) : ViewModel() {
 
     private val scope: CoroutineScope = externalScope ?: viewModelScope
@@ -55,6 +58,14 @@ class PartyViewModel(
         scope.launch { session.clockSynced.collect { publish() } }
         scope.launch { session.offsetMs.collect { publish() } }
         scope.launch { session.roundTripMs.collect { publish() } }
+        appLifecycle?.let { flow ->
+            scope.launch {
+                flow.collect { line ->
+                    addLog(line)
+                    publish()
+                }
+            }
+        }
         if (tickMs > 0) scope.launch {
             while (isActive) {
                 player.apply(session.adviceFor(player))
@@ -72,6 +83,7 @@ class PartyViewModel(
             serverLabel = serverLabel,
             connectionText = connectionText(session.connection.value),
             closedReason = (session.connection.value as? ConnectionState.Closed)?.reason,
+            canReconnect = session.connection.value !is ConnectionState.Connected,
             latencyMs = latency,
             level = session.latencyLevel.value,
             members = memberRows(session.members.value, session.you),
@@ -99,6 +111,13 @@ class PartyViewModel(
                 if (event.code in CHAT_ERRORS) _snackbar.tryEmit(event.message.ifBlank { event.code })
             }
             is SessionEvent.Bye -> addLog("bye: ${event.reason}".trim())
+            is SessionEvent.SocketClosed -> addLog("socket closed (${event.code}): ${event.reason}".trim())
+            is SessionEvent.ReconnectScheduled ->
+                addLog("reconnect attempt ${event.attempt}, delay ${event.delayMs} ms")
+            SessionEvent.VerificationPingSent -> addLog("verification ping sent")
+            SessionEvent.VerificationPong -> addLog("verification ping: pong")
+            SessionEvent.VerificationTimeout -> addLog("verification ping: timeout")
+            SessionEvent.PartyEndedWhileAway -> addLog(PartySession.PARTY_ENDED_AWAY_REASON)
         }
         publish()
     }
@@ -156,6 +175,9 @@ class PartyViewModel(
     /** Returns a short note for a control that could not be sent, or null. */
     fun controlNote(sent: SendResult): String? =
         if (sent is SendResult.NotConnected) "Not connected." else null
+
+    /** The Reconnect now button: check the socket or retry the rejoin at once. */
+    fun reconnectNow() = session.onForeground()
 
     fun leave() {
         scope.launch { session.leave() }
