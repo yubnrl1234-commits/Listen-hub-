@@ -1,0 +1,13 @@
+{
+  "servers": [
+    {
+      "id": "cloudflare-main",
+      "label": "Cloudflare (official)",
+      "address": "https://listen-hub.yubnrl1234.workers.dev",
+      "region": "global",
+      "tier": "official",
+      "status": "active",
+      "operator": "yubnrl1234-commits"
+    }
+  ]
+}

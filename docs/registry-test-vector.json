@@ -1,0 +1,216 @@
+{
+  "description": "One answer for the signed server registry of docs/REGISTRY.md. The Node verifier and a future Kotlin client must both accept and reject exactly these inputs.",
+  "warning": "TEST-ONLY key pair, never trusted by any app. The private key is public on purpose.",
+  "keyId": "test-k1",
+  "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwZjE6fqrgYMnOslEvAGMJVjIwgWM+Xc34SSK2xpmGNEAfEYnfeMSPsBZQX9Ud9sOp6cPhAz7y/dbCWzWh8qtLQ==",
+  "privateKey": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg0AmAnSUTQtvkDtmWAbNDuVXi/pVvu1JYi14GxgoQI06hRANCAATBmMTp+quBgyc6yUS8AYwlWMjCBYz5dzfhJIrbGmYY0QB8Rid94xI+wFlBf1R32w6npw+EDPvL91sJbNaHyq0t",
+  "publicKeys": {
+    "keys": [
+      {
+        "keyId": "test-k1",
+        "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEwZjE6fqrgYMnOslEvAGMJVjIwgWM+Xc34SSK2xpmGNEAfEYnfeMSPsBZQX9Ud9sOp6cPhAz7y/dbCWzWh8qtLQ=="
+      }
+    ]
+  },
+  "now": 1796083200000,
+  "payload": {
+    "v": 1,
+    "seq": 1796083200,
+    "issuedAtMs": 1796083200000,
+    "expiresAtMs": 1798675200000,
+    "servers": [
+      {
+        "id": "cloudflare-main",
+        "label": "Cloudflare (official)",
+        "address": "https://listen-hub.yubnrl1234.workers.dev",
+        "region": "global",
+        "tier": "official",
+        "status": "active",
+        "operator": "yubnrl1234-commits"
+      },
+      {
+        "id": "community-mumbai-1",
+        "label": "Mumbai community hub",
+        "address": "https://hub.example-community.test:8443/rooms",
+        "region": "in",
+        "tier": "community",
+        "status": "active",
+        "operator": "community-host"
+      }
+    ]
+  },
+  "envelope": {
+    "keyId": "test-k1",
+    "payload": "eyJ2IjoxLCJzZXEiOjE3OTYwODMyMDAsImlzc3VlZEF0TXMiOjE3OTYwODMyMDAwMDAsImV4cGlyZXNBdE1zIjoxNzk4Njc1MjAwMDAwLCJzZXJ2ZXJzIjpbeyJpZCI6ImNsb3VkZmxhcmUtbWFpbiIsImxhYmVsIjoiQ2xvdWRmbGFyZSAob2ZmaWNpYWwpIiwiYWRkcmVzcyI6Imh0dHBzOi8vbGlzdGVuLWh1Yi55dWJucmwxMjM0LndvcmtlcnMuZGV2IiwicmVnaW9uIjoiZ2xvYmFsIiwidGllciI6Im9mZmljaWFsIiwic3RhdHVzIjoiYWN0aXZlIiwib3BlcmF0b3IiOiJ5dWJucmwxMjM0LWNvbW1pdHMifSx7ImlkIjoiY29tbXVuaXR5LW11bWJhaS0xIiwibGFiZWwiOiJNdW1iYWkgY29tbXVuaXR5IGh1YiIsImFkZHJlc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLWNvbW11bml0eS50ZXN0Ojg0NDMvcm9vbXMiLCJyZWdpb24iOiJpbiIsInRpZXIiOiJjb21tdW5pdHkiLCJzdGF0dXMiOiJhY3RpdmUiLCJvcGVyYXRvciI6ImNvbW11bml0eS1ob3N0In1dfQ",
+    "sig": "MEUCIQDelXba0hglOoz-yP776VckbHMu3SJGF7Fcr8WKuYh5jQIgf-WiRXPatm_z6yMkpl6kEafJgJR1eHNrLkc3TXmn86s"
+  },
+  "cases": [
+    {
+      "name": "valid",
+      "why": "A correct envelope with two valid servers.",
+      "now": 1796083200000,
+      "minSeq": 0,
+      "input": "{\"keyId\":\"test-k1\",\"payload\":\"eyJ2IjoxLCJzZXEiOjE3OTYwODMyMDAsImlzc3VlZEF0TXMiOjE3OTYwODMyMDAwMDAsImV4cGlyZXNBdE1zIjoxNzk4Njc1MjAwMDAwLCJzZXJ2ZXJzIjpbeyJpZCI6ImNsb3VkZmxhcmUtbWFpbiIsImxhYmVsIjoiQ2xvdWRmbGFyZSAob2ZmaWNpYWwpIiwiYWRkcmVzcyI6Imh0dHBzOi8vbGlzdGVuLWh1Yi55dWJucmwxMjM0LndvcmtlcnMuZGV2IiwicmVnaW9uIjoiZ2xvYmFsIiwidGllciI6Im9mZmljaWFsIiwic3RhdHVzIjoiYWN0aXZlIiwib3BlcmF0b3IiOiJ5dWJucmwxMjM0LWNvbW1pdHMifSx7ImlkIjoiY29tbXVuaXR5LW11bWJhaS0xIiwibGFiZWwiOiJNdW1iYWkgY29tbXVuaXR5IGh1YiIsImFkZHJlc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLWNvbW11bml0eS50ZXN0Ojg0NDMvcm9vbXMiLCJyZWdpb24iOiJpbiIsInRpZXIiOiJjb21tdW5pdHkiLCJzdGF0dXMiOiJhY3RpdmUiLCJvcGVyYXRvciI6ImNvbW11bml0eS1ob3N0In1dfQ\",\"sig\":\"MEUCIQDelXba0hglOoz-yP776VckbHMu3SJGF7Fcr8WKuYh5jQIgf-WiRXPatm_z6yMkpl6kEafJgJR1eHNrLkc3TXmn86s\"}",
+      "expect": {
+        "ok": true,
+        "servers": 2,
+        "skipped": 0,
+        "stale": false
+      }
+    },
+    {
+      "name": "tampered-payload",
+      "why": "One byte of the decoded payload changed; the signature no longer matches.",
+      "now": 1796083200000,
+      "minSeq": 0,
+      "input": "{\"keyId\":\"test-k1\",\"payload\":\"eyJ2IjoxLCJzZXEiOjE3OTYwODMyMDAsImlzc3VlZEF0TXMiOjE3OTYwODMyMDAwMDAsImV4cGlyZXNBdE1zIjoxNzk4Njc1MjAwMDAwLCJzZXJ2ZXJzIjpbeyJpZCI6ImNsb3VkZmxhcmUtbWFpbiIsImxhYmVsIjoiWGxvdWRmbGFyZSAob2ZmaWNpYWwpIiwiYWRkcmVzcyI6Imh0dHBzOi8vbGlzdGVuLWh1Yi55dWJucmwxMjM0LndvcmtlcnMuZGV2IiwicmVnaW9uIjoiZ2xvYmFsIiwidGllciI6Im9mZmljaWFsIiwic3RhdHVzIjoiYWN0aXZlIiwib3BlcmF0b3IiOiJ5dWJucmwxMjM0LWNvbW1pdHMifSx7ImlkIjoiY29tbXVuaXR5LW11bWJhaS0xIiwibGFiZWwiOiJNdW1iYWkgY29tbXVuaXR5IGh1YiIsImFkZHJlc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLWNvbW11bml0eS50ZXN0Ojg0NDMvcm9vbXMiLCJyZWdpb24iOiJpbiIsInRpZXIiOiJjb21tdW5pdHkiLCJzdGF0dXMiOiJhY3RpdmUiLCJvcGVyYXRvciI6ImNvbW11bml0eS1ob3N0In1dfQ\",\"sig\":\"MEUCIQDelXba0hglOoz-yP776VckbHMu3SJGF7Fcr8WKuYh5jQIgf-WiRXPatm_z6yMkpl6kEafJgJR1eHNrLkc3TXmn86s\"}",
+      "expect": {
+        "ok": false,
+        "error": "signature-invalid"
+      }
+    },
+    {
+      "name": "wrong-signature",
+      "why": "The signature bytes are not the signature of the payload.",
+      "now": 1796083200000,
+      "minSeq": 0,
+      "input": "{\"keyId\":\"test-k1\",\"payload\":\"eyJ2IjoxLCJzZXEiOjE3OTYwODMyMDAsImlzc3VlZEF0TXMiOjE3OTYwODMyMDAwMDAsImV4cGlyZXNBdE1zIjoxNzk4Njc1MjAwMDAwLCJzZXJ2ZXJzIjpbeyJpZCI6ImNsb3VkZmxhcmUtbWFpbiIsImxhYmVsIjoiQ2xvdWRmbGFyZSAob2ZmaWNpYWwpIiwiYWRkcmVzcyI6Imh0dHBzOi8vbGlzdGVuLWh1Yi55dWJucmwxMjM0LndvcmtlcnMuZGV2IiwicmVnaW9uIjoiZ2xvYmFsIiwidGllciI6Im9mZmljaWFsIiwic3RhdHVzIjoiYWN0aXZlIiwib3BlcmF0b3IiOiJ5dWJucmwxMjM0LWNvbW1pdHMifSx7ImlkIjoiY29tbXVuaXR5LW11bWJhaS0xIiwibGFiZWwiOiJNdW1iYWkgY29tbXVuaXR5IGh1YiIsImFkZHJlc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLWNvbW11bml0eS50ZXN0Ojg0NDMvcm9vbXMiLCJyZWdpb24iOiJpbiIsInRpZXIiOiJjb21tdW5pdHkiLCJzdGF0dXMiOiJhY3RpdmUiLCJvcGVyYXRvciI6ImNvbW11bml0eS1ob3N0In1dfQ\",\"sig\":\"BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBw\"}",
+      "expect": {
+        "ok": false,
+        "error": "signature-invalid"
+      }
+    },
+    {
+      "name": "unknown-key",
+      "why": "The envelope names a key that the client does not trust.",
+      "now": 1796083200000,
+      "minSeq": 0,
+      "input": "{\"keyId\":\"k9\",\"payload\":\"eyJ2IjoxLCJzZXEiOjE3OTYwODMyMDAsImlzc3VlZEF0TXMiOjE3OTYwODMyMDAwMDAsImV4cGlyZXNBdE1zIjoxNzk4Njc1MjAwMDAwLCJzZXJ2ZXJzIjpbeyJpZCI6ImNsb3VkZmxhcmUtbWFpbiIsImxhYmVsIjoiQ2xvdWRmbGFyZSAob2ZmaWNpYWwpIiwiYWRkcmVzcyI6Imh0dHBzOi8vbGlzdGVuLWh1Yi55dWJucmwxMjM0LndvcmtlcnMuZGV2IiwicmVnaW9uIjoiZ2xvYmFsIiwidGllciI6Im9mZmljaWFsIiwic3RhdHVzIjoiYWN0aXZlIiwib3BlcmF0b3IiOiJ5dWJucmwxMjM0LWNvbW1pdHMifSx7ImlkIjoiY29tbXVuaXR5LW11bWJhaS0xIiwibGFiZWwiOiJNdW1iYWkgY29tbXVuaXR5IGh1YiIsImFkZHJlc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLWNvbW11bml0eS50ZXN0Ojg0NDMvcm9vbXMiLCJyZWdpb24iOiJpbiIsInRpZXIiOiJjb21tdW5pdHkiLCJzdGF0dXMiOiJhY3RpdmUiLCJvcGVyYXRvciI6ImNvbW11bml0eS1ob3N0In1dfQ\",\"sig\":\"MEUCIQDelXba0hglOoz-yP776VckbHMu3SJGF7Fcr8WKuYh5jQIgf-WiRXPatm_z6yMkpl6kEafJgJR1eHNrLkc3TXmn86s\"}",
+      "expect": {
+        "ok": false,
+        "error": "unknown-key"
+      }
+    },
+    {
+      "name": "expired",
+      "why": "Now is more than 14 days past expiresAtMs.",
+      "now": 1799971200000,
+      "minSeq": 0,
+      "input": "{\"keyId\":\"test-k1\",\"payload\":\"eyJ2IjoxLCJzZXEiOjE3OTYwODMyMDAsImlzc3VlZEF0TXMiOjE3OTYwODMyMDAwMDAsImV4cGlyZXNBdE1zIjoxNzk4Njc1MjAwMDAwLCJzZXJ2ZXJzIjpbeyJpZCI6ImNsb3VkZmxhcmUtbWFpbiIsImxhYmVsIjoiQ2xvdWRmbGFyZSAob2ZmaWNpYWwpIiwiYWRkcmVzcyI6Imh0dHBzOi8vbGlzdGVuLWh1Yi55dWJucmwxMjM0LndvcmtlcnMuZGV2IiwicmVnaW9uIjoiZ2xvYmFsIiwidGllciI6Im9mZmljaWFsIiwic3RhdHVzIjoiYWN0aXZlIiwib3BlcmF0b3IiOiJ5dWJucmwxMjM0LWNvbW1pdHMifSx7ImlkIjoiY29tbXVuaXR5LW11bWJhaS0xIiwibGFiZWwiOiJNdW1iYWkgY29tbXVuaXR5IGh1YiIsImFkZHJlc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLWNvbW11bml0eS50ZXN0Ojg0NDMvcm9vbXMiLCJyZWdpb24iOiJpbiIsInRpZXIiOiJjb21tdW5pdHkiLCJzdGF0dXMiOiJhY3RpdmUiLCJvcGVyYXRvciI6ImNvbW11bml0eS1ob3N0In1dfQ\",\"sig\":\"MEUCIQDelXba0hglOoz-yP776VckbHMu3SJGF7Fcr8WKuYh5jQIgf-WiRXPatm_z6yMkpl6kEafJgJR1eHNrLkc3TXmn86s\"}",
+      "expect": {
+        "ok": false,
+        "error": "expired"
+      }
+    },
+    {
+      "name": "stale-within-grace",
+      "why": "Now is one day past expiresAtMs, inside the 14-day grace. The list is stale but usable.",
+      "now": 1798761600000,
+      "minSeq": 0,
+      "input": "{\"keyId\":\"test-k1\",\"payload\":\"eyJ2IjoxLCJzZXEiOjE3OTYwODMyMDAsImlzc3VlZEF0TXMiOjE3OTYwODMyMDAwMDAsImV4cGlyZXNBdE1zIjoxNzk4Njc1MjAwMDAwLCJzZXJ2ZXJzIjpbeyJpZCI6ImNsb3VkZmxhcmUtbWFpbiIsImxhYmVsIjoiQ2xvdWRmbGFyZSAob2ZmaWNpYWwpIiwiYWRkcmVzcyI6Imh0dHBzOi8vbGlzdGVuLWh1Yi55dWJucmwxMjM0LndvcmtlcnMuZGV2IiwicmVnaW9uIjoiZ2xvYmFsIiwidGllciI6Im9mZmljaWFsIiwic3RhdHVzIjoiYWN0aXZlIiwib3BlcmF0b3IiOiJ5dWJucmwxMjM0LWNvbW1pdHMifSx7ImlkIjoiY29tbXVuaXR5LW11bWJhaS0xIiwibGFiZWwiOiJNdW1iYWkgY29tbXVuaXR5IGh1YiIsImFkZHJlc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLWNvbW11bml0eS50ZXN0Ojg0NDMvcm9vbXMiLCJyZWdpb24iOiJpbiIsInRpZXIiOiJjb21tdW5pdHkiLCJzdGF0dXMiOiJhY3RpdmUiLCJvcGVyYXRvciI6ImNvbW11bml0eS1ob3N0In1dfQ\",\"sig\":\"MEUCIQDelXba0hglOoz-yP776VckbHMu3SJGF7Fcr8WKuYh5jQIgf-WiRXPatm_z6yMkpl6kEafJgJR1eHNrLkc3TXmn86s\"}",
+      "expect": {
+        "ok": true,
+        "servers": 2,
+        "skipped": 0,
+        "stale": true
+      }
+    },
+    {
+      "name": "issued-in-future",
+      "why": "issuedAtMs is more than 24 hours after now.",
+      "now": 1796083200000,
+      "minSeq": 0,
+      "input": "{\"keyId\":\"test-k1\",\"payload\":\"eyJ2IjoxLCJzZXEiOjE3OTYwODMyMDAsImlzc3VlZEF0TXMiOjE3OTYyNTYwMDAwMDAsImV4cGlyZXNBdE1zIjoxNzk4Njc1MjAwMDAwLCJzZXJ2ZXJzIjpbeyJpZCI6ImNsb3VkZmxhcmUtbWFpbiIsImxhYmVsIjoiQ2xvdWRmbGFyZSAob2ZmaWNpYWwpIiwiYWRkcmVzcyI6Imh0dHBzOi8vbGlzdGVuLWh1Yi55dWJucmwxMjM0LndvcmtlcnMuZGV2IiwicmVnaW9uIjoiZ2xvYmFsIiwidGllciI6Im9mZmljaWFsIiwic3RhdHVzIjoiYWN0aXZlIiwib3BlcmF0b3IiOiJ5dWJucmwxMjM0LWNvbW1pdHMifSx7ImlkIjoiY29tbXVuaXR5LW11bWJhaS0xIiwibGFiZWwiOiJNdW1iYWkgY29tbXVuaXR5IGh1YiIsImFkZHJlc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLWNvbW11bml0eS50ZXN0Ojg0NDMvcm9vbXMiLCJyZWdpb24iOiJpbiIsInRpZXIiOiJjb21tdW5pdHkiLCJzdGF0dXMiOiJhY3RpdmUiLCJvcGVyYXRvciI6ImNvbW11bml0eS1ob3N0In1dfQ\",\"sig\":\"MEQCIH74aJNuSVBro4plBmGhU52IVRTavmjfH2CvSsDOw7_TAiARjIUMkq8kSOJmBvPCLY9zg8DwTY8ovOEvphxHhQ0xiw\"}",
+      "expect": {
+        "ok": false,
+        "error": "issued-in-future"
+      }
+    },
+    {
+      "name": "seq-rollback",
+      "why": "The payload seq is lower than the last accepted seq.",
+      "now": 1796083200000,
+      "minSeq": 1796083201,
+      "input": "{\"keyId\":\"test-k1\",\"payload\":\"eyJ2IjoxLCJzZXEiOjE3OTYwODMyMDAsImlzc3VlZEF0TXMiOjE3OTYwODMyMDAwMDAsImV4cGlyZXNBdE1zIjoxNzk4Njc1MjAwMDAwLCJzZXJ2ZXJzIjpbeyJpZCI6ImNsb3VkZmxhcmUtbWFpbiIsImxhYmVsIjoiQ2xvdWRmbGFyZSAob2ZmaWNpYWwpIiwiYWRkcmVzcyI6Imh0dHBzOi8vbGlzdGVuLWh1Yi55dWJucmwxMjM0LndvcmtlcnMuZGV2IiwicmVnaW9uIjoiZ2xvYmFsIiwidGllciI6Im9mZmljaWFsIiwic3RhdHVzIjoiYWN0aXZlIiwib3BlcmF0b3IiOiJ5dWJucmwxMjM0LWNvbW1pdHMifSx7ImlkIjoiY29tbXVuaXR5LW11bWJhaS0xIiwibGFiZWwiOiJNdW1iYWkgY29tbXVuaXR5IGh1YiIsImFkZHJlc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLWNvbW11bml0eS50ZXN0Ojg0NDMvcm9vbXMiLCJyZWdpb24iOiJpbiIsInRpZXIiOiJjb21tdW5pdHkiLCJzdGF0dXMiOiJhY3RpdmUiLCJvcGVyYXRvciI6ImNvbW11bml0eS1ob3N0In1dfQ\",\"sig\":\"MEUCIQDelXba0hglOoz-yP776VckbHMu3SJGF7Fcr8WKuYh5jQIgf-WiRXPatm_z6yMkpl6kEafJgJR1eHNrLkc3TXmn86s\"}",
+      "expect": {
+        "ok": false,
+        "error": "seq-rollback"
+      }
+    },
+    {
+      "name": "invalid-entry-skipped",
+      "why": "One entry uses http and is skipped; the unknown extra field of another entry is ignored.",
+      "now": 1796083200000,
+      "minSeq": 0,
+      "input": "{\"keyId\":\"test-k1\",\"payload\":\"eyJ2IjoxLCJzZXEiOjE3OTYwODMyMDAsImlzc3VlZEF0TXMiOjE3OTYwODMyMDAwMDAsImV4cGlyZXNBdE1zIjoxNzk4Njc1MjAwMDAwLCJzZXJ2ZXJzIjpbeyJpZCI6ImNsb3VkZmxhcmUtbWFpbiIsImxhYmVsIjoiQ2xvdWRmbGFyZSAob2ZmaWNpYWwpIiwiYWRkcmVzcyI6Imh0dHBzOi8vbGlzdGVuLWh1Yi55dWJucmwxMjM0LndvcmtlcnMuZGV2IiwicmVnaW9uIjoiZ2xvYmFsIiwidGllciI6Im9mZmljaWFsIiwic3RhdHVzIjoiYWN0aXZlIiwib3BlcmF0b3IiOiJ5dWJucmwxMjM0LWNvbW1pdHMifSx7ImlkIjoicGxhaW4taHR0cCIsImxhYmVsIjoiUGxhaW4gSFRUUCBodWIiLCJhZGRyZXNzIjoiaHR0cDovL2h1Yi5leGFtcGxlLWNvbW11bml0eS50ZXN0IiwicmVnaW9uIjoiaW4iLCJ0aWVyIjoiY29tbXVuaXR5Iiwic3RhdHVzIjoiYWN0aXZlIiwib3BlcmF0b3IiOiJjb21tdW5pdHktaG9zdCJ9LHsiaWQiOiJjb21tdW5pdHktbXVtYmFpLTEiLCJsYWJlbCI6Ik11bWJhaSBjb21tdW5pdHkgaHViIiwiYWRkcmVzcyI6Imh0dHBzOi8vaHViLmV4YW1wbGUtY29tbXVuaXR5LnRlc3Q6ODQ0My9yb29tcyIsInJlZ2lvbiI6ImluIiwidGllciI6ImNvbW11bml0eSIsInN0YXR1cyI6ImFjdGl2ZSIsIm9wZXJhdG9yIjoiY29tbXVuaXR5LWhvc3QiLCJub3RlIjoiYW4gdW5rbm93biBmaWVsZCBpcyBpZ25vcmVkIGJ5IGNsaWVudHMifV19\",\"sig\":\"MEYCIQCqNyeBGY8WXZAvqAuoUgwGIhBa3t8tTQSrgAoMBq_CCwIhAMRO_cRBARTXAXnVV4lHT27RFSQbWgiGEHWuzpqPTz60\"}",
+      "expect": {
+        "ok": true,
+        "servers": 2,
+        "skipped": 1,
+        "stale": false
+      }
+    },
+    {
+      "name": "oversize",
+      "why": "A file of 300 KB is refused before it is parsed.",
+      "now": 1796083200000,
+      "minSeq": 0,
+      "input": null,
+      "expect": {
+        "ok": false,
+        "error": "file-too-large"
+      },
+      "generator": "oversize"
+    },
+    {
+      "name": "payload-v2",
+      "why": "A payload of version 2 is refused by a version 1 client.",
+      "now": 1796083200000,
+      "minSeq": 0,
+      "input": "{\"keyId\":\"test-k1\",\"payload\":\"eyJ2IjoyLCJzZXEiOjE3OTYwODMyMDAsImlzc3VlZEF0TXMiOjE3OTYwODMyMDAwMDAsImV4cGlyZXNBdE1zIjoxNzk4Njc1MjAwMDAwLCJzZXJ2ZXJzIjpbeyJpZCI6ImNsb3VkZmxhcmUtbWFpbiIsImxhYmVsIjoiQ2xvdWRmbGFyZSAob2ZmaWNpYWwpIiwiYWRkcmVzcyI6Imh0dHBzOi8vbGlzdGVuLWh1Yi55dWJucmwxMjM0LndvcmtlcnMuZGV2IiwicmVnaW9uIjoiZ2xvYmFsIiwidGllciI6Im9mZmljaWFsIiwic3RhdHVzIjoiYWN0aXZlIiwib3BlcmF0b3IiOiJ5dWJucmwxMjM0LWNvbW1pdHMifSx7ImlkIjoiY29tbXVuaXR5LW11bWJhaS0xIiwibGFiZWwiOiJNdW1iYWkgY29tbXVuaXR5IGh1YiIsImFkZHJlc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLWNvbW11bml0eS50ZXN0Ojg0NDMvcm9vbXMiLCJyZWdpb24iOiJpbiIsInRpZXIiOiJjb21tdW5pdHkiLCJzdGF0dXMiOiJhY3RpdmUiLCJvcGVyYXRvciI6ImNvbW11bml0eS1ob3N0In1dfQ\",\"sig\":\"MEUCIFe6Ine2vfe2x41Z9ivBsH9q9FE80fUSwpu6Ri1g1d_-AiEA3PNHZD9otwlz-59lKnZCHFqEp0zpWT311ZqWlx59iQQ\"}",
+      "expect": {
+        "ok": false,
+        "error": "payload-version"
+      }
+    },
+    {
+      "name": "http-address",
+      "why": "The only entry uses http, so it is skipped and the list still verifies.",
+      "now": 1796083200000,
+      "minSeq": 0,
+      "input": "{\"keyId\":\"test-k1\",\"payload\":\"eyJ2IjoxLCJzZXEiOjE3OTYwODMyMDAsImlzc3VlZEF0TXMiOjE3OTYwODMyMDAwMDAsImV4cGlyZXNBdE1zIjoxNzk4Njc1MjAwMDAwLCJzZXJ2ZXJzIjpbeyJpZCI6InBsYWluLWh0dHAiLCJsYWJlbCI6IlBsYWluIEhUVFAgaHViIiwiYWRkcmVzcyI6Imh0dHA6Ly9odWIuZXhhbXBsZS1jb21tdW5pdHkudGVzdCIsInJlZ2lvbiI6ImluIiwidGllciI6ImNvbW11bml0eSIsInN0YXR1cyI6ImFjdGl2ZSIsIm9wZXJhdG9yIjoiY29tbXVuaXR5LWhvc3QifV19\",\"sig\":\"MEQCICbmYrKkNzQknUFDcTfUy3bGCxWWRYaiAkRljUgU72fNAiAdCXQcNAc0jADI8CkZf8MAEq2NL2tpZlQsodqSLbTSvA\"}",
+      "expect": {
+        "ok": true,
+        "servers": 0,
+        "skipped": 1,
+        "stale": false
+      }
+    },
+    {
+      "name": "ip-literal",
+      "why": "The only entry uses an IPv4 literal, so it is skipped.",
+      "now": 1796083200000,
+      "minSeq": 0,
+      "input": "{\"keyId\":\"test-k1\",\"payload\":\"eyJ2IjoxLCJzZXEiOjE3OTYwODMyMDAsImlzc3VlZEF0TXMiOjE3OTYwODMyMDAwMDAsImV4cGlyZXNBdE1zIjoxNzk4Njc1MjAwMDAwLCJzZXJ2ZXJzIjpbeyJpZCI6ImNvbW11bml0eS1tdW1iYWktMSIsImxhYmVsIjoiTXVtYmFpIGNvbW11bml0eSBodWIiLCJhZGRyZXNzIjoiaHR0cHM6Ly8yMDMuMC4xMTMuNzo4NDQzIiwicmVnaW9uIjoiaW4iLCJ0aWVyIjoiY29tbXVuaXR5Iiwic3RhdHVzIjoiYWN0aXZlIiwib3BlcmF0b3IiOiJjb21tdW5pdHktaG9zdCJ9XX0\",\"sig\":\"MEUCIAp-45xPdAc6twPugU4JyhwxaShfmc0L6mUet1RKaxhTAiEAnX19jju_tRErzz_btbCaVhMVr7QcEm9ZGdabm7hyzqA\"}",
+      "expect": {
+        "ok": true,
+        "servers": 0,
+        "skipped": 1,
+        "stale": false
+      }
+    },
+    {
+      "name": "duplicate-id",
+      "why": "Two entries share an id; the second one is skipped.",
+      "now": 1796083200000,
+      "minSeq": 0,
+      "input": "{\"keyId\":\"test-k1\",\"payload\":\"eyJ2IjoxLCJzZXEiOjE3OTYwODMyMDAsImlzc3VlZEF0TXMiOjE3OTYwODMyMDAwMDAsImV4cGlyZXNBdE1zIjoxNzk4Njc1MjAwMDAwLCJzZXJ2ZXJzIjpbeyJpZCI6ImNsb3VkZmxhcmUtbWFpbiIsImxhYmVsIjoiQ2xvdWRmbGFyZSAob2ZmaWNpYWwpIiwiYWRkcmVzcyI6Imh0dHBzOi8vbGlzdGVuLWh1Yi55dWJucmwxMjM0LndvcmtlcnMuZGV2IiwicmVnaW9uIjoiZ2xvYmFsIiwidGllciI6Im9mZmljaWFsIiwic3RhdHVzIjoiYWN0aXZlIiwib3BlcmF0b3IiOiJ5dWJucmwxMjM0LWNvbW1pdHMifSx7ImlkIjoiY2xvdWRmbGFyZS1tYWluIiwibGFiZWwiOiJNdW1iYWkgY29tbXVuaXR5IGh1YiIsImFkZHJlc3MiOiJodHRwczovL2h1Yi5leGFtcGxlLWNvbW11bml0eS50ZXN0Ojg0NDMvcm9vbXMiLCJyZWdpb24iOiJpbiIsInRpZXIiOiJjb21tdW5pdHkiLCJzdGF0dXMiOiJhY3RpdmUiLCJvcGVyYXRvciI6ImNvbW11bml0eS1ob3N0In1dfQ\",\"sig\":\"MEUCIQDmGlQPabsoCu0Vc5zcVa_OyVpv2dTVvFLEfx71HQPQogIgWljqK4JRLOvRIdWJ1H4lrqWDMxEc8wRLVZReqBFyKP0\"}",
+      "expect": {
+        "ok": true,
+        "servers": 1,
+        "skipped": 1,
+        "stale": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+name: registry
+
+on:
+  pull_request:
+    paths:
+      - "registry/**"
+      - "scripts/registry-*.mjs"
+      - "scripts/lib/registry.mjs"
+      - "docs/REGISTRY.md"
+      - "test/registry.test.ts"
+  push:
+    branches: ["main"]
+    paths:
+      - "registry/**"
+  schedule:
+    # Weekly, so the signed list never reaches its 30-day expiry.
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check registry
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci
+      - name: Validate and probe the changed servers
+        run: node scripts/registry-validate.mjs --probe --base "origin/${{ github.base_ref }}"
+
+  publish:
+    name: sign and publish
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci
+      - name: Validate
+        run: node scripts/registry-validate.mjs
+      - name: Sign, verify and publish
+        env:
+          REGISTRY_SIGNING_KEY: ${{ secrets.REGISTRY_SIGNING_KEY }}
+          REGISTRY_KEY_ID: ${{ vars.REGISTRY_KEY_ID }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${REGISTRY_SIGNING_KEY}" ]; then
+            echo "::notice title=Registry signing::REGISTRY_SIGNING_KEY is not set, so the list was not signed. Add the secret to publish."
+            exit 0
+          fi
+          node scripts/registry-sign.mjs
+          if ! node -e 'const fs=require("fs");const k=JSON.parse(fs.readFileSync("registry/public-keys.json","utf8"));if(!Array.isArray(k.keys)||k.keys.length===0){console.error("public-keys.json holds no key");process.exit(1)}'; then
+            echo "ERROR registry: public-keys.json is empty, so the signed list could not be trusted by any app"
+            exit 1
+          fi
+          node scripts/registry-verify.mjs registry/dist/servers.signed.json registry/public-keys.json
+          if ! gh release view registry-latest > /dev/null 2>&1; then
+            gh release create registry-latest \
+              --prerelease \
+              --title "Server registry (signed)" \
+              --notes "The signed server list. Download servers.signed.json. The format is in docs/REGISTRY.md."
+          fi
+          gh release upload registry-latest registry/dist/servers.signed.json --clobber
