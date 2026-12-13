@@ -1,0 +1,14 @@
+{
+  "name": "Joins and rejoins stay open between the soft and hard limits",
+  "description": "With max_connections 4, soft_ratio 0.5 and hard_ratio 1.0, creates stop at two connections but joins and token rejoins keep working until four.",
+  "config": { "max_connections": 4, "max_parties": 0, "soft_ratio": 0.5, "hard_ratio": 1.0, "create_rate_per_minute": 0 },
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"you":{"isHost":false}}}},
+    {"do":"http","as":"D","method":"POST","path":"/api/parties","body":{"userId":"u_dave","deviceId":"d_dave","displayName":"Dave"},"expect":{"status":503,"body":{"error":"server_full"}}},
+    {"do":"http","as":"C","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_carol","deviceId":"d_carol","displayName":"Carol"},"expect":{"status":200,"body":{"you":{"isHost":false}}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","headers":{"Authorization":"Bearer <token:B>"},"body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"you":{"displayName":"Bob"}}}},
+    {"do":"http","as":"A","method":"GET","path":"/healthz","expect":{"status":200,"body":{"load":{"rooms":1,"connections":3,"maxRooms":0,"maxConnections":4,"ratio":0.75}}}}
+  ]
+}

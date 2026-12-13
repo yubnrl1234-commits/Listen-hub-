@@ -2,6 +2,7 @@ import type { HttpRequest, HttpResult, HttpResponse } from "./types.js";
 import type { Runtime } from "./runtime.js";
 import { createParty, getParty, joinRoute, leaveParty, previewParty } from "./rest.js";
 import { headerValue, json, plain } from "./request.js";
+import { loadReport } from "./capacity.js";
 
 /** Route one REST request. Pure: effects are returned, never performed. */
 export function handleHttp(rt: Runtime, req: HttpRequest): HttpResult {
@@ -30,7 +31,8 @@ export function handleHttp(rt: Runtime, req: HttpRequest): HttpResult {
       serverMs: rt.now(),
     });
   } else if (method === "GET" && path === "/healthz") {
-    response = json(200, { ok: true, serverMs: rt.now() });
+    const load = loadReport(rt.state, rt.config);
+    response = json(200, load === null ? { ok: true, serverMs: rt.now() } : { ok: true, serverMs: rt.now(), load });
   } else if (method === "GET" && path === "/api/time") {
     response = json(200, { serverMs: rt.now() });
   } else if (method === "POST" && path === "/api/parties") {

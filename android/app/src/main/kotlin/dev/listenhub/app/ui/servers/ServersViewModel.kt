@@ -17,6 +17,7 @@ import dev.listenhub.client.pool.PoolServer
 import dev.listenhub.client.pool.ServerEntry
 import dev.listenhub.client.pool.ServerStatus
 import dev.listenhub.client.session.PartySession
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -194,19 +195,25 @@ class ServersViewModel(
 /** Turns pool rows into drawable rows. Unknown, down and checking have no latency. */
 fun rowsFor(servers: List<PoolServer>, best: ServerEntry?): List<ServerRow> = servers.map { server ->
     val status = server.status
+    val load = server.loadRatio?.let { " · ${(it * 100).roundToInt()}%" } ?: ""
     val detail = when (status) {
         is ServerStatus.Up -> "${status.latencyMs} ms"
+        is ServerStatus.Full -> "Full"
         is ServerStatus.Down -> status.reason
         ServerStatus.Unknown -> "unknown"
         ServerStatus.Checking -> "checking…"
-    } + if (server.stale) " · stale" else ""
+    } + load + if (server.stale) " · stale" else ""
     ServerRow(
         address = server.entry.address,
         label = server.entry.label,
         addressText = server.entry.address.httpBaseUrl,
         enabled = server.entry.enabled,
         isBest = best != null && best.address.httpBaseUrl == server.entry.address.httpBaseUrl,
-        tone = if (status is ServerStatus.Up) toneFor(server.level) else BadgeTone.Gray,
+        tone = when (status) {
+            is ServerStatus.Full -> BadgeTone.Full
+            is ServerStatus.Up -> toneFor(server.level)
+            else -> BadgeTone.Gray
+        },
         detail = detail,
     )
 }

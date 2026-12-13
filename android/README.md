@@ -120,11 +120,33 @@ when (val result = pool.createParty("Alice")) {
   60 s; `createParty` probes first when they are older.
 - `createParty` tries at most four servers. Network failures, timeouts, HTTP
   5xx and non-protocol answers fall back. Client errors such as validation or
-  `create_rate_limited` go back to the caller unchanged.
+  `create_rate_limited` go back to the caller unchanged. A `server_full` or
+  `code_exhausted` 503 marks that server `Full` for 60 s and tries the next one.
+- `/healthz` may carry the optional `load` object. A server with a ratio at or
+  above 0.75 shows as `Full`: still reachable, and `createParty` skips it until
+  every other server failed. `PoolServer.loadRatio` gives the share for a UI.
 - The list lives in the `ServerListStore` the app supplies. The module stores
   nothing itself.
 - `startAutoRefresh()` is optional and off by default; nothing polls until you
   call it.
+
+## Capacity and reserve
+
+The hub can reserve room for joins. `max_parties` and the optional
+`max_connections` set a soft and a hard limit (see
+[../docs/PROTOCOL.md §4a](../docs/PROTOCOL.md)).
+
+- The pool reads the additive `load` field of `/healthz`. A server whose ratio
+  is at or above `PoolOptions.softRatio` (0.75, the server default) is
+  `ServerStatus.Full`. It is still reachable and still counts as the best
+  server, but `createParty` puts it last and uses it only when every other
+  server failed.
+- A `503 server_full` or `503 code_exhausted` answer from create marks that
+  server `Full` for 60 s (`PoolOptions.fullForMs`) and tries the next server.
+  Other 5xx answers still mark a server down. No other client error changes.
+- `PoolServer.loadRatio` is the last reported share, or null. The app shows it
+  as a percentage.
+- Joins are untouched: a join always uses the address from the invite.
 
 ## Background behavior
 

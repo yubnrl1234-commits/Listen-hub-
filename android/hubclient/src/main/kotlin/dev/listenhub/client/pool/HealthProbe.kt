@@ -11,15 +11,32 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+/**
+ * The additive `load` object of `/healthz`, present only on a server that sets
+ * a capacity limit. [ratio] is the larger of the room and connection shares.
+ */
+public data class HealthLoad(
+    public val rooms: Int,
+    public val connections: Int,
+    public val maxRooms: Int,
+    public val maxConnections: Int,
+    public val ratio: Double,
+)
+
 /** The outcome of one health probe. */
 public sealed interface ProbeResult {
     /** The server answered the spec's healthy body; [latencyMs] is the warm round trip. */
-    public data class Up(public val latencyMs: Long) : ProbeResult
+    public data class Up(
+        public val latencyMs: Long,
+        public val load: HealthLoad? = null,
+    ) : ProbeResult
 
     /** The server is not usable: a failure, a timeout, or a body other than the healthy one. */
     public data class Down(public val reason: String) : ProbeResult
@@ -58,15 +75,19 @@ public class OkHttpHealthProbe(
             }
         }
         val collected = mutableListOf<Long>()
+        var load: HealthLoad? = (first as? Attempt.Ok)?.load
         repeat(if (first is Attempt.Ok) 2 else 3) {
             when (val next = request(timed, url)) {
-                is Attempt.Ok -> collected += next.elapsedMs
+                is Attempt.Ok -> {
+                    collected += next.elapsedMs
+                    if (load == null) load = next.load
+                }
                 else -> return@withContext ProbeResult.Down(next.reason ?: "timed out")
             }
         }
         // On the wake-up path the first of the three new timings is the discard.
         val samples = if (first is Attempt.Ok) collected else collected.drop(1)
-        if (samples.isEmpty()) ProbeResult.Down("no latency sample") else ProbeResult.Up(samples.min())
+        if (samples.isEmpty()) ProbeResult.Down("no latency sample") else ProbeResult.Up(samples.min(), load)
     }
 
     private fun request(client: OkHttpClient, url: String): Attempt {
@@ -77,9 +98,10 @@ public class OkHttpHealthProbe(
                 .use { response ->
                     val body = response.body?.string().orEmpty()
                     val elapsed = mark.elapsedNow().inWholeMilliseconds.coerceAtLeast(0)
+                    val health = readHealth(body)
                     when {
                         !response.isSuccessful -> Attempt.Failed("HTTP ${response.code}")
-                        healthy(body) -> Attempt.Ok(elapsed)
+                        health != null -> Attempt.Ok(elapsed, health.load)
                         else -> Attempt.Failed("unexpected health body")
                     }
                 }
@@ -90,13 +112,32 @@ public class OkHttpHealthProbe(
         }
     }
 
-    /** The spec's healthy body is `{"ok": true, "serverMs": <int>}`. */
-    private fun healthy(body: String): Boolean = runCatching {
-        json.parseToJsonElement(body).jsonObject["ok"]?.jsonPrimitive?.booleanOrNull == true
-    }.getOrDefault(false)
+    /**
+     * The spec's healthy body is `{"ok": true, "serverMs": <int>}`. A server
+     * with a capacity limit adds the optional `load` object.
+     */
+    private fun readHealth(body: String): Health? = runCatching {
+        val root = json.parseToJsonElement(body).jsonObject
+        if (root["ok"]?.jsonPrimitive?.booleanOrNull != true) return@runCatching null
+        val load = root["load"]?.let { element ->
+            runCatching {
+                val fields = element.jsonObject
+                HealthLoad(
+                    rooms = fields["rooms"]?.jsonPrimitive?.intOrNull ?: 0,
+                    connections = fields["connections"]?.jsonPrimitive?.intOrNull ?: 0,
+                    maxRooms = fields["maxRooms"]?.jsonPrimitive?.intOrNull ?: 0,
+                    maxConnections = fields["maxConnections"]?.jsonPrimitive?.intOrNull ?: 0,
+                    ratio = fields["ratio"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                )
+            }.getOrNull()
+        }
+        Health(load)
+    }.getOrNull()
+
+    private data class Health(val load: HealthLoad?)
 
     private sealed interface Attempt {
-        data class Ok(val elapsedMs: Long) : Attempt
+        data class Ok(val elapsedMs: Long, val load: HealthLoad?) : Attempt
         data class Failed(override val reason: String) : Attempt
         data object Timeout : Attempt
 

@@ -1,0 +1,13 @@
+{
+  "name": "No capacity settings keeps the old behavior",
+  "description": "With both capacity limits set to 0 there is no soft or hard refusal: every join succeeds and /healthz has no load field.",
+  "config": { "max_parties": 0, "max_connections": 0, "create_rate_per_minute": 0 },
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"you":{"isHost":false}}}},
+    {"do":"http","as":"C","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_carol","deviceId":"d_carol","displayName":"Carol"},"expect":{"status":200,"body":{"you":{"isHost":false}}}},
+    {"do":"http","as":"D","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_dave","deviceId":"d_dave","displayName":"Dave"},"expect":{"status":200,"body":{"you":{"isHost":false}}}},
+    {"do":"http","as":"A","method":"GET","path":"/healthz","expect":{"status":200,"body":{"ok":true,"serverMs":"<int>","load":"<absent>"}}}
+  ]
+}

@@ -90,6 +90,70 @@ describe("node adapter", () => {
     expect(typeof body.serverMs).toBe("number");
   });
 
+  test("healthz keeps its old body when no capacity limit is set", async () => {
+    const unlimited = await startServer({
+      env: {},
+      port: 0,
+      host: "127.0.0.1",
+      log: () => {},
+      config: { max_parties: 0, max_connections: 0 },
+    });
+    try {
+      const text = await (
+        await fetch(`http://127.0.0.1:${unlimited.port}/healthz`)
+      ).text();
+      expect(Object.keys(JSON.parse(text) as Record<string, unknown>).sort()).toEqual([
+        "ok",
+        "serverMs",
+      ]);
+    } finally {
+      await unlimited.close();
+    }
+  });
+
+  test("healthz reports load when a limit is set", async () => {
+    const limited = await startServer({
+      env: {},
+      port: 0,
+      host: "127.0.0.1",
+      log: () => {},
+      config: {
+        max_parties: 5,
+        max_connections: 100,
+        soft_ratio: 0.5,
+        create_rate_per_minute: 0,
+      },
+    });
+    const limitedBase = `http://127.0.0.1:${limited.port}`;
+    try {
+      const empty = (await (await fetch(`${limitedBase}/healthz`)).json()) as {
+        load: Record<string, unknown>;
+      };
+      expect(empty.load).toEqual({
+        rooms: 0,
+        connections: 0,
+        maxRooms: 5,
+        maxConnections: 100,
+        ratio: 0,
+      });
+
+      const created = await fetch(`${limitedBase}/api/parties`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: "u_load", deviceId: "d_load", displayName: "Load" }),
+      });
+      expect(created.status).toBe(201);
+      const body = (await (await fetch(`${limitedBase}/healthz`)).json()) as {
+        load: { rooms: number; connections: number; ratio: number };
+      };
+      expect(body.load.rooms).toBe(1);
+      expect(body.load.connections).toBe(1);
+      expect(body.load.ratio).toBeCloseTo(0.2);
+    } finally {
+      await limited.close();
+    }
+  });
+
   async function createParty(name: string) {
     const res = await fetch(`${base}/api/parties`, {
       method: "POST",

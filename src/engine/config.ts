@@ -12,6 +12,9 @@ export const DEFAULT_CONFIG: EngineConfig = {
   max_upcoming: 25,
   max_queue_length: 26,
   max_parties: 50,
+  max_connections: 0,
+  soft_ratio: 0.75,
+  hard_ratio: 0.9,
   create_rate_per_minute: 2,
   rate_limit_max_entries: 10000,
   request_max_bytes: 16384,
@@ -43,6 +46,7 @@ const INT_KEYS = [
   "frame_rate_per_second",
   "max_upcoming",
   "max_parties",
+  "max_connections",
   "create_rate_per_minute",
   "rate_limit_max_entries",
   "request_max_bytes",
@@ -58,6 +62,9 @@ const INT_KEYS = [
   "chat_rate_count",
   "chat_rate_window_ms",
 ] as const;
+
+/** Inclusive bounds of the capacity extension settings. */
+const MAX_CONNECTIONS_LIMIT = 1_000_000;
 
 /** Inclusive bounds of the chat extension settings. */
 const CHAT_RANGES: Record<string, [number, number]> = {
@@ -82,6 +89,35 @@ export function resolveConfig(input: Partial<EngineConfig> = {}): EngineConfig {
       throw new ConfigError(`${key} must be an integer`);
     }
     config[key] = raw;
+  }
+  if (input.max_connections !== undefined) {
+    if (
+      typeof input.max_connections !== "number" ||
+      !Number.isInteger(input.max_connections) ||
+      input.max_connections < 0 ||
+      input.max_connections > MAX_CONNECTIONS_LIMIT
+    ) {
+      throw new ConfigError(`max_connections must be an integer between 0 and ${MAX_CONNECTIONS_LIMIT}`);
+    }
+    config.max_connections = input.max_connections;
+  }
+  if (input.soft_ratio !== undefined) {
+    if (typeof input.soft_ratio !== "number" || !Number.isFinite(input.soft_ratio)) {
+      throw new ConfigError("soft_ratio must be a number");
+    }
+    if (input.soft_ratio < 0.5 || input.soft_ratio > 1) {
+      throw new ConfigError("soft_ratio must be between 0.5 and 1");
+    }
+    config.soft_ratio = input.soft_ratio;
+  }
+  if (input.hard_ratio !== undefined) {
+    if (typeof input.hard_ratio !== "number" || !Number.isFinite(input.hard_ratio)) {
+      throw new ConfigError("hard_ratio must be a number");
+    }
+    if (input.hard_ratio < config.soft_ratio || input.hard_ratio > 1) {
+      throw new ConfigError("hard_ratio must be between soft_ratio and 1");
+    }
+    config.hard_ratio = input.hard_ratio;
   }
   if (input.max_queue_length !== undefined) {
     if (

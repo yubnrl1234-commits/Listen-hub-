@@ -245,7 +245,13 @@ public class ServerPool(
                         return PoolCreateResult.ClientError(entry, result)
                     }
                     val reason = "create failed: ${result.code}"
-                    markCreateFailure(entry, reason)
+                    // A full hub is reachable, so it is not marked down. The pool
+                    // keeps it Full for a while and tries the next server.
+                    if (result.status == 503 && (result.code == "server_full" || result.code == "code_exhausted")) {
+                        markFull(entry)
+                    } else {
+                        markCreateFailure(entry, reason)
+                    }
                     reasons += ServerFailure(entry, reason)
                 }
                 is dev.listenhub.client.net.ApiResult.NetworkFailure -> {
@@ -286,9 +292,11 @@ public class ServerPool(
             .filter { it.enabled && keyOf(it.address) !in tried && !it.skipped(now) }
             .sortedWith(
                 compareBy<ServerEntry>(
+                    // A Full server is a last resort: every other server comes first.
+                    { if (effective(statusOf(it), now) is ServerStatus.Full) 1 else 0 },
                     { if (keyOf(it.address) == bestKey) 0 else 1 },
-                    { if (statuses[keyOf(it.address)] is ServerStatus.Up) 0 else 1 },
-                    { (statuses[keyOf(it.address)] as? ServerStatus.Up)?.latencyMs ?: Long.MAX_VALUE },
+                    { if (latencyOf(statusOf(it), now) != null) 0 else 1 },
+                    { latencyOf(statusOf(it), now) ?: Long.MAX_VALUE },
                     { entries.indexOf(it) },
                 ),
             )
@@ -301,10 +309,33 @@ public class ServerPool(
             when (result) {
                 is ProbeResult.Up -> {
                     failures.remove(keyOf(entry.address))
-                    statuses[keyOf(entry.address)] = ServerStatus.Up(result.latencyMs, at)
+                    val ratio = result.load?.ratio
+                    statuses[keyOf(entry.address)] = if (ratio != null && ratio >= options.softRatio) {
+                        // Reachable but near capacity: still counted as up for a join.
+                        ServerStatus.Full(result.latencyMs, at, ratio, Long.MAX_VALUE)
+                    } else {
+                        ServerStatus.Up(result.latencyMs, at, ratio)
+                    }
                 }
                 is ProbeResult.Down -> recordFailure(entry, result.reason, at)
             }
+        }
+    }
+
+    /** Marks a reachable server Full after a `server_full` or `code_exhausted` create answer. */
+    private fun markFull(entry: ServerEntry) {
+        synchronized(lock) {
+            val now = nowMs()
+            val key = keyOf(entry.address)
+            val previous = effective(statuses[key] ?: ServerStatus.Unknown, now)
+            val latency = when (previous) {
+                is ServerStatus.Up -> previous.latencyMs
+                is ServerStatus.Full -> previous.latencyMs
+                else -> 0L
+            }
+            statuses[key] = ServerStatus.Full(latency, now, previous.loadShare, now + options.fullForMs)
+            failures.remove(key)
+            publish()
         }
     }
 
@@ -338,7 +369,7 @@ public class ServerPool(
             val now = nowMs()
             val list = entries
             _servers.value = list.map { entry ->
-                val status = statuses[keyOf(entry.address)] ?: ServerStatus.Unknown
+                val status = effective(statusOf(entry), now)
                 PoolServer(entry, status, stale = isStale(status, now))
             }
             val chosen = chooseBest(list, now)
@@ -351,9 +382,11 @@ public class ServerPool(
     private fun chooseBest(list: List<ServerEntry>, now: Long): ServerEntry? {
         val enabled = list.filter { it.enabled }
         if (enabled.isEmpty()) return null
+        // Full counts as reachable, so it can be the best server and still be
+        // skipped by createParty.
         val up = enabled
             .filter { !it.skipped(now) }
-            .mapNotNull { entry -> (statuses[keyOf(entry.address)] as? ServerStatus.Up)?.let { entry to it.latencyMs } }
+            .mapNotNull { entry -> latencyOf(statusOf(entry), now)?.let { entry to it } }
         if (up.isEmpty()) return null
 
         val fastest = up.minWithOrNull(compareBy({ it.second }, { list.indexOf(it.first) })) ?: return null
@@ -377,10 +410,28 @@ public class ServerPool(
 
     private fun nowMs(): Long = startMark.elapsedNow().inWholeMilliseconds
 
+    /** The status in effect now: a timed Full mark falls back to Up when it ends. */
+    private fun effective(status: ServerStatus, now: Long): ServerStatus =
+        if (status is ServerStatus.Full && status.fullUntilMs != Long.MAX_VALUE && now >= status.fullUntilMs) {
+            ServerStatus.Up(status.latencyMs, status.checkedAtMs, status.ratio)
+        } else {
+            status
+        }
+
+    private fun statusOf(entry: ServerEntry): ServerStatus =
+        statuses[keyOf(entry.address)] ?: ServerStatus.Unknown
+
+    private fun latencyOf(status: ServerStatus, now: Long): Long? = when (val current = effective(status, now)) {
+        is ServerStatus.Up -> current.latencyMs
+        is ServerStatus.Full -> current.latencyMs
+        else -> null
+    }
+
     /** True when the last result for [status] is older than the fresh window. */
     private fun isStale(status: ServerStatus, now: Long): Boolean {
         val checkedAt = when (status) {
             is ServerStatus.Up -> status.checkedAtMs
+            is ServerStatus.Full -> status.checkedAtMs
             is ServerStatus.Down -> status.checkedAtMs
             else -> return false
         }

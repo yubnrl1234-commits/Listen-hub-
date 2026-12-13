@@ -3,6 +3,7 @@ import type { Runtime } from "./runtime.js";
 import { defaultMaxMembers } from "./config.js";
 import { joinParty, newParty, removeMember } from "./party.js";
 import { bearerToken, clientIp, decodeBody, json, jsonError, validateIdentity } from "./request.js";
+import { createRefused, joinRefused } from "./capacity.js";
 import { byeFrame, joinedOrder, memberView, membersFrame, partySnapshot } from "./views.js";
 
 export function createParty(rt: Runtime, req: HttpRequest): HttpResponse {
@@ -21,10 +22,7 @@ export function createParty(rt: Runtime, req: HttpRequest): HttpResponse {
   const validated = validateIdentity(decoded.value);
   if (!validated.ok) return jsonError(422, "validation_error", validated.message ?? "");
 
-  if (
-    rt.config.max_parties > 0 &&
-    Object.keys(rt.state.parties).length >= rt.config.max_parties
-  ) {
+  if (createRefused(rt.state, rt.config)) {
     return jsonError(
       503,
       "server_full",
@@ -70,6 +68,13 @@ export function joinRoute(rt: Runtime, code: string, req: HttpRequest): HttpResp
   const party = rt.party(code);
   if (party === undefined) {
     return jsonError(404, "no_such_party", "No party with that code.");
+  }
+  if (joinRefused(rt.state, rt.config)) {
+    return jsonError(
+      503,
+      "server_full",
+      "The party server is busy. Please try again in a few minutes.",
+    );
   }
   const joined = joinParty(
     party,

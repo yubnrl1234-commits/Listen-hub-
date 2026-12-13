@@ -131,6 +131,23 @@ class ServersViewModelTest {
     }
 
     @Test
+    fun `a full server has its own tone and rows show the load percentage`() {
+        val full = ServerEntry(address("http://a.test"), "A")
+        val up = ServerEntry(address("http://b.test"), "B")
+        val rows = rowsFor(
+            listOf(
+                PoolServer(full, ServerStatus.Full(40, 0, 0.8, Long.MAX_VALUE)),
+                PoolServer(up, ServerStatus.Up(20, 0, 0.4)),
+            ),
+            best = full,
+        )
+        assertEquals(dev.listenhub.app.data.BadgeTone.Full, rows[0].tone)
+        assertEquals("Full · 80%", rows[0].detail)
+        assertTrue(rows[0].isBest)
+        assertEquals("20 ms · 40%", rows[1].detail)
+    }
+
+    @Test
     fun `rows map status to tone and detail`() {
         val up = ServerEntry(address("http://a.test"), "A")
         val down = ServerEntry(address("http://b.test"), "B")

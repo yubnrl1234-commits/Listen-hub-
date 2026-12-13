@@ -128,6 +128,12 @@ export interface EngineConfig {
   max_upcoming: number;
   max_queue_length: number;
   max_parties: number;
+  /** Extension: service-wide connection cap; 0 means unlimited. */
+  max_connections: number;
+  /** Extension: fraction of a limit at which a create is refused. */
+  soft_ratio: number;
+  /** Extension: fraction of max_connections at which a join is refused. */
+  hard_ratio: number;
   create_rate_per_minute: number;
   rate_limit_max_entries: number;
   request_max_bytes: number;

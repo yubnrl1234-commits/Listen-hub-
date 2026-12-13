@@ -71,6 +71,17 @@ token: the WebSocket handshake needs it.
 `404` on this adapter. The Node adapter serves `/` and `/api/time`; these two
 need service-wide counts and one clock, and Durable Objects do not share them.
 
+## Capacity and reserve
+
+The worker reads `JAM_MAX_CONNECTIONS`, `JAM_SOFT_RATIO` and `JAM_HARD_RATIO`
+like the Node adapter, but they act per party, not for the whole service: one
+Durable Object holds one party and cannot see the others.
+
+`/healthz` therefore keeps its old body, `{"ok":true,"serverMs":...}`, with no
+`load` field. A service-wide `ratio` needs counts that Durable Objects do not
+share. The Node adapter reports the load; see its README for the settings and
+their meaning.
+
 ## Location hint
 
 When a party is created, the Worker asks Cloudflare for a location hint that

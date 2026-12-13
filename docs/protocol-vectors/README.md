@@ -108,6 +108,10 @@ its alias, so `you.memberId` of alias A is `"<member-id:A>"`.
 | 26-chat-disabled | welcome without `features`, `chat` frame ignored |
 | 27-chat-late-joiner | no chat history for a member that joins later |
 | 28-chat-disconnected-member | a member with no socket gets no chat and cannot send |
+| 29-capacity-create-soft | a create refused at the soft limit, `load` in `/healthz` |
+| 30-capacity-soft-to-hard | creates stop at the soft limit, joins and rejoins continue to the hard limit |
+| 31-capacity-join-hard | a join and a token rejoin refused at the hard limit |
+| 32-capacity-unset | both limits at 0 keeps the old create, join and health bodies |
 
 Room chat is an extension of the reference protocol, described in
 [§12 of PROTOCOL.md](../PROTOCOL.md#12-extension-chat-implemented-in-listen-hub-absent-from-the-reference-server).

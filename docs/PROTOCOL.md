@@ -85,6 +85,9 @@ default, a negative or zero value is accepted. Values are read once at startup.
 | max_upcoming | 25 | any integer | songs waiting after the current one |
 | max_queue_length | 1 + max_upcoming | any integer | hard cap applied by `setQueue` only |
 | max_parties | 50 | `<= 0` means unlimited | service-wide party count |
+| max_connections | 0 | `0..1000000`; `0` means unlimited; extension setting | service-wide member records |
+| soft_ratio | 0.75 | `0.5..1.0`; extension setting | share of a limit at which a create is refused |
+| hard_ratio | 0.9 | `soft_ratio..1.0`; extension setting | share of `max_connections` at which a join is refused |
 | create_rate_per_minute | 2 | `<= 0` disables the limit | new parties per client IP per minute |
 | rate_limit_max_entries | 10000 | any integer | IPs tracked before new creations are refused |
 | request_max_bytes | 16384 | any integer | REST body limit |
@@ -110,7 +113,7 @@ bodies are always `{"error": <code>, "message": <text>}`.
 | Method and path | Auth | Request | Success |
 |---|---|---|---|
 | `GET /` | none | — | `200` `{"service": <literal>, "members": <int>, "parties": <int>, "serverMs": <int>}`. Other paths are `404`. |
-| `GET /healthz` | none | — | `200` `{"ok": true, "serverMs": <int>}` |
+| `GET /healthz` | none | — | `200` `{"ok": true, "serverMs": <int>}`; with a capacity limit it also has `load` (§4a) |
 | `GET /api/time` | none | — | `200` `{"serverMs": <int>}` |
 | `POST /api/parties` | none | identity body | `201` `{"code", "token", "you": member, "party": snapshot}` |
 | `POST /api/parties/{code}/join` | optional bearer | identity body | `200` same shape as create |
@@ -146,7 +149,7 @@ with characters outside the alphabet, simply misses and returns `404`.
 | `invalid_json` | 422 | malformed or multiple JSON values |
 | `request_too_large` | 413 | body over the limit |
 | `create_rate_limited` | 429 | per-IP creation limit; message names two per minute regardless of the setting |
-| `server_full` | 503 | `max_parties` reached |
+| `server_full` | 503 | a capacity limit is reached: a create at `soft_ratio`, a join at `hard_ratio` (§4a) |
 | `code_exhausted` | 503 | 12 code draws all collided |
 | `no_such_party` | 404 | unknown code |
 | `party_full` | 409 | join with `max_devices` members already present |
@@ -158,6 +161,42 @@ with characters outside the alphabet, simply misses and returns `404`.
 CORS: an allowed `Origin` gets `Access-Control-Allow-Origin` and methods
 `GET, POST, OPTIONS`. `OPTIONS` from an unlisted origin is `403`; from a listed
 origin `204`.
+
+### 4a. Extension: capacity limits
+
+This repository adds three settings to the reference table. They apply only
+when a limit is set, that is when `max_parties > 0` or `max_connections > 0`.
+With both limits at `0` the server behaves exactly as before.
+
+A connection is one member record, whether its socket is open or inside
+`disconnect_grace_ms`.
+
+- `POST /api/parties` answers `503 server_full` once the party count reaches
+  `soft_ratio * max_parties`, or the connection count reaches
+  `soft_ratio * max_connections`. The error body and status are unchanged.
+- `POST /api/parties/{code}/join` answers `503 server_full` only once the
+  connection count reaches `hard_ratio * max_connections`. This includes a
+  rejoin with a valid token, so the hard limit also stops rejoins. Between the
+  soft and the hard limit creates stop but joins and rejoins still succeed.
+- `GET /healthz` keeps its old body without a limit. With a limit it adds one
+  field:
+
+  ```json
+  {"load": {"rooms": 1, "connections": 12, "maxRooms": 20, "maxConnections": 100, "ratio": 0.12}}
+  ```
+
+  `ratio` is the larger of `rooms / maxRooms` and
+  `connections / maxConnections`; a dimension with no limit is left out of the
+  comparison. The field is additive, so a client that ignores it still works.
+
+A client may use `ratio` to pick a server for a new room. A server at or above
+the soft ratio is still reachable, and a join to it is still allowed.
+
+The Node adapter reports `load`. The Cloudflare adapter does not: each party
+lives in its own Durable Object and the per-object counts are not service-wide,
+so its `/healthz` body stays `{"ok": true, "serverMs": <int>}`. Its
+`JAM_MAX_CONNECTIONS`, `JAM_SOFT_RATIO` and `JAM_HARD_RATIO` settings are read
+per object and are not a global cap.
 
 ## 5. WebSocket
 
