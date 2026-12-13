@@ -1,0 +1,19 @@
+{
+  "name": "Encrypted and plaintext chat share one rate limit",
+  "description": "chat_rate_count is 2 per 5000 ms. One plaintext and one encrypted message pass. A second plaintext message at the same instant is chat_rate_limited, because both kinds count in one window. At 5000 ms both accepted sends have left the window, so an encrypted message passes again. A refused message is never counted.",
+  "config": {"chat_enabled":true,"chat_e2ee_enabled":true,"chat_rate_count":2,"chat_rate_window_ms":5000,"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","features":["chat","chat-e2ee"]},{"type":"members"}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"plain one"}},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODxA"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"chat","text":"plain one","atMs":0},{"type":"chat","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODxA","atMs":0}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"plain three"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"chat_rate_limited","message":"Too many chat messages at once."}]},
+    {"do":"advance","ms":5000},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODxA"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"chat","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODxA","atMs":5000}]}
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "name": "Encrypted chat validation",
+  "description": "chat_e2ee_max_bytes is 64 here. Bad base64url, padding, a nonce of 11 or 13 bytes, enc 2 and enc as a string are chat_invalid. A 16-byte ciphertext is chat_empty, because 16 bytes or fewer carry no message. A 65-byte ciphertext is chat_too_long; exactly 64 bytes is accepted. Every rejection is an error frame to the sender only, with the socket still open.",
+  "config": {"chat_enabled":true,"chat_e2ee_enabled":true,"chat_e2ee_max_bytes":64,"chat_rate_count":100,"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","features":["chat","chat-e2ee"]},{"type":"members"}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"not+base64/url"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"chat_invalid","message":"Encrypted chat frame is invalid."}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","enc":1,"nonce":"AAECAwQFBgcICQoLDA==","ct":"AAECAwQFBgcICQoLDA0ODw"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"chat_invalid","message":"Encrypted chat frame is invalid."}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","enc":1,"nonce":"AAECAwQFBgcICQo","ct":"AAECAwQFBgcICQoLDA0ODw"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"chat_invalid","message":"Encrypted chat frame is invalid."}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","enc":1,"nonce":"AAECAwQFBgcICQoLDA","ct":"AAECAwQFBgcICQoLDA0ODw"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"chat_invalid","message":"Encrypted chat frame is invalid."}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","enc":2,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODw"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"chat_invalid","message":"Encrypted chat frame is invalid."}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","enc":"1","nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODw"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"chat_invalid","message":"Encrypted chat frame is invalid."}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODw"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"chat_empty","message":"Message is empty."}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0A"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"error","error":"chat_too_long","message":"Message is too long."}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"chat","memberId":"<member-id:A>","displayName":"Alice","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw","atMs":0}]}
+  ]
+}

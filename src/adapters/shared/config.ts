@@ -46,6 +46,7 @@ const INT_ENV: Record<string, keyof EngineConfig> = {
   JAM_PRESENCE_MAX_ENTRIES: "presence_max_entries",
   JAM_PRESENCE_PINGS_PER_MINUTE: "presence_pings_per_minute",
   JAM_PRESENCE_RATE_LIMIT_MAX_IPS: "presence_rate_limit_max_ips",
+  JAM_CHAT_E2EE_MAX_BYTES: "chat_e2ee_max_bytes",
   JAM_CHAT_MAX_LENGTH: "chat_max_length",
   JAM_CHAT_RATE_COUNT: "chat_rate_count",
   JAM_CHAT_RATE_WINDOW_MS: "chat_rate_window_ms",
@@ -59,13 +60,16 @@ const RATIO_ENV: Record<string, keyof EngineConfig> = {
 
 const MAX_CONNECTIONS_LIMIT = 1_000_000;
 
-/** Boolean settings. The chat flag only; the proxy flag has two names. */
+/** Boolean settings. The proxy flag has two names and is read below. */
 const BOOL_ENV: Record<string, keyof EngineConfig> = {
   JAM_CHAT_ENABLED: "chat_enabled",
+  JAM_CHAT_E2EE_ENABLED: "chat_e2ee_enabled",
+  JAM_CHAT_PLAINTEXT_ALLOWED: "chat_plaintext_allowed",
 };
 
 /** Bounds of the chat extension settings, as in the engine config. */
 const CHAT_RANGES: Record<string, [number, number]> = {
+  chat_e2ee_max_bytes: [64, 16384],
   chat_max_length: [1, 2000],
   chat_rate_count: [1, 100],
   chat_rate_window_ms: [1000, 600000],

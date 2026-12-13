@@ -99,6 +99,9 @@ default, a negative or zero value is accepted. Values are read once at startup.
 | port | 8000 | any integer | listen port |
 | presence_* | see compatibility table | — | out of scope: open-app counter |
 | chat_enabled | true | boolean; extension setting | room chat on or off (§12) |
+| chat_e2ee_enabled | true | boolean; extension setting | encrypted chat relay on or off (§13) |
+| chat_plaintext_allowed | true | boolean; extension setting | when false a plaintext `chat` frame gets `chat_plaintext_refused` |
+| chat_e2ee_max_bytes | 1280 | `64..16384`; extension setting | largest accepted decoded ciphertext, in bytes |
 | chat_max_length | 300 | `1..2000`; extension setting | longest chat message, in Unicode code points |
 | chat_rate_count | 5 | `1..100`; extension setting | chat messages one member may send per window |
 | chat_rate_window_ms | 10000 | `1000..600000`; extension setting | length of the sliding chat window |
@@ -251,7 +254,7 @@ Queue object: `seq`, `index`, `items`.
 | `syncQueue` | — ; replies with `queue` to the sender |
 | `report` | `positionMs` (number), `isPlaying` (bool) — logged only |
 | `control` | `action` (string, required) plus the action's fields (§7) |
-| `chat` | `text` (string) — extension only (§12) |
+| `chat` | `text` (string), or `enc`, `nonce`, `ct` — extension only (§12, §13) |
 
 ### Server to client
 
@@ -265,7 +268,7 @@ Queue object: `seq`, `index`, `items`.
 | `error` | `type`, `error`, `message` — sender only |
 | `bye` | `type`, `reason` (`left` or `kicked`), `message` (kick only) |
 | `activity` | `type`, `action`, `by` (display name), `detail`, `atMs` |
-| `chat` | `type`, `memberId`, `displayName`, `text`, `atMs` — extension only (§12) |
+| `chat` | `type`, `memberId`, `displayName`, `text`, `atMs` — or `enc`, `nonce`, `ct` instead of `text` (§12, §13) |
 
 Party snapshot: `code`, `createdAtMs`, `maxMembers`, `hostOnlyControl`,
 `members` (joined order), `playback`, `queue`, `serverMs`.
@@ -513,8 +516,9 @@ There is no sequence number, no party state change and no `activity` frame.
 ### Welcome frame
 
 When `chat_enabled` is true the `welcome` frame gains one additive key,
-`"features": ["chat"]`. When it is false the frame is exactly as in §6. Any
-future extension adds its own name to the array.
+`"features": ["chat"]`. When encrypted chat is on too, the array is
+`["chat", "chat-e2ee"]`, in that order. When chat is false the frame is exactly
+as in §6. Any future extension adds its own name to the array.
 
 ### Storage
 
@@ -529,3 +533,87 @@ plain snapshot data.
 Show the chat user interface only when the `welcome` frame lists `"chat"` in
 `features`. A server without the key does not support chat: it ignores `chat`
 frames, so a client must not offer them there.
+
+## 13. Extension: end-to-end encrypted chat (implemented in listen-hub; absent from the reference server)
+
+The hub relays opaque ciphertext. It never holds a room key and never sees
+plaintext. It checks the encoding and the size, then sends the frame to the
+party once. Nothing is stored.
+
+### Settings
+
+| Setting | Default | Range | Meaning |
+|---|---|---|---|
+| `chat_e2ee_enabled` | `true` | boolean | when `false` an encrypted `chat` frame is ignored like an unknown type: no error, no budget spent |
+| `chat_plaintext_allowed` | `true` | boolean | when `false` a plaintext `chat` frame gets `error chat_plaintext_refused`, to the sender only |
+| `chat_e2ee_max_bytes` | `1280` | `64..16384` | largest accepted decoded ciphertext, tag included, in bytes |
+
+An invalid value is rejected at construction, like every other setting. These
+settings apply only when `chat_enabled` is true.
+
+### Wire format
+
+Client to server:
+
+```json
+{"type":"chat","enc":1,"nonce":"<base64url, no padding, exactly 12 bytes>","ct":"<base64url, no padding>"}
+```
+
+A `chat` frame with no `enc` field is the plaintext frame of §12. On success
+every connected member of the party, the sender included, receives:
+
+```json
+{"type":"chat","memberId":"<sender id>","displayName":"<sender's current name>","enc":1,"nonce":"<same>","ct":"<same>","atMs":<server clock now>}
+```
+
+There is no `text` field, no sequence number, no party state change, no
+`activity` frame and no storage. The nonce and ciphertext are never logged and
+never appear in a snapshot or in REST responses.
+
+### Validation order
+
+1. The sender must be a connected member of the party. A frame from a socket
+   with no live membership is ignored.
+2. The normal per-member frame budget applies (§10).
+3. `enc` must be the number `1`, and `nonce` and `ct` must be strings of
+   base64url characters with no padding. `nonce` must decode to exactly 12
+   bytes. Anything else is `error chat_invalid`.
+4. A `ct` that decodes to fewer than 17 bytes is `error chat_empty`: a
+   ciphertext of 16 bytes or less carries no message once the 16-byte tag is
+   taken off.
+5. A `ct` longer than `chat_e2ee_max_bytes` decoded bytes is `error
+   chat_too_long`.
+6. The per-member chat rate limit applies, with the same window and count as
+   plaintext chat and one shared list of send times. Over the limit is `error
+   chat_rate_limited`.
+
+Every rejection uses the existing `error` frame, goes to the sender only and
+leaves the socket open. A rejected message is never counted toward the rate
+limit. `base64url` is decoded strictly: padding, characters outside
+`A-Z a-z 0-9 - _`, a length that cannot be produced by base64 and a non-zero
+trailing bit group are all rejected.
+
+`chat-e2ee` is a feature name only: a client offers encrypted chat when the
+`welcome` frame lists it, and `chat` when it lists `chat`.
+
+### Client guidance (documentation only; the hub does not enforce it)
+
+The room key is 32 random bytes made by the creator. It is never sent to the
+server. It travels only in the invite link fragment as `#k=<base64url, no
+padding>`, which browsers do not send. The cipher is AES-256-GCM with a fresh
+random 12-byte nonce per message. The plaintext is the trimmed UTF-8 message.
+The associated data is the UTF-8 string `"lh1|" + party code + "|" + sender
+member id`. `ct` is the ciphertext followed by the 16-byte tag. A client must
+drop a message whose nonce it has already seen in the session.
+
+### What the server can still see
+
+- member names and who is present;
+- message timing and size;
+- playback and queue state.
+
+### Limits
+
+- No forward secrecy: the room key stays the same for the room's life.
+- A kicked member keeps the old key unless the room is re-keyed.
+- The server can replay or drop messages.

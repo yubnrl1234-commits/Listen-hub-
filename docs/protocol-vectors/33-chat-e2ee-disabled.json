@@ -1,0 +1,15 @@
+{
+  "name": "Encrypted chat disabled",
+  "description": "With chat_e2ee_enabled false the welcome frame lists only [\"chat\"]. An encrypted chat frame is ignored like an unknown type: no error, no frame, and no frame budget is charged. Plaintext chat keeps working.",
+  "config": {"chat_enabled":true,"chat_e2ee_enabled":false,"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","features":["chat"]},{"type":"members"}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODw"}},
+    {"do":"expect_no_frames","to":"A"},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","text":"plain still works"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"chat","memberId":"<member-id:A>","displayName":"Alice","text":"plain still works","atMs":0}]}
+  ]
+}

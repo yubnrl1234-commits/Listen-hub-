@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { ConfigError, createEngine, resolveConfig } from "../src/engine/index.js";
+import { decodeBase64Url } from "../src/engine/chat.js";
 
 const createBody = {
   userId: "u_a",
@@ -282,6 +283,124 @@ describe("capacity reserve", () => {
     expect(create(engine, "b").response.status).toBe(201);
     const code = (create(engine, "c").response.body as { code: string }).code;
     expect(join(engine, code, "d").response.status).toBe(200);
+  });
+});
+
+describe("encrypted chat", () => {
+  const NONCE = "AAECAwQFBgcICQoL";
+  const CT =
+    "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw";
+
+  function welcomeFeatures(frame: Record<string, unknown> | undefined): unknown {
+    return frame?.features;
+  }
+
+  function startWith(config: Record<string, unknown>) {
+    const clock = clockFrom(1000);
+    const engine = createEngine({
+      config: { create_rate_per_minute: 0, state_heartbeat_ms: 60000, ...config } as never,
+      now: clock.now,
+      random: seeded(),
+    });
+    const created = engine.httpRequest({ method: "POST", path: "/api/parties", body: createBody });
+    const body = created.response.body as { code: string; token: string };
+    const accepted = engine.wsConnect("c1", body.code, { token: body.token });
+    const welcome = accepted.effects
+      .filter((effect) => effect.kind === "send")
+      .map((effect) => (effect.kind === "send" ? effect.frame : {}))
+      .find((frame) => frame.type === "welcome");
+    return { engine, clock, code: body.code, welcome };
+  }
+
+  test("settings have defaults, types and bounds", () => {
+    const config = resolveConfig({});
+    expect(config.chat_e2ee_enabled).toBe(true);
+    expect(config.chat_plaintext_allowed).toBe(true);
+    expect(config.chat_e2ee_max_bytes).toBe(1280);
+    expect(() => resolveConfig({ chat_e2ee_enabled: "yes" as never })).toThrow(ConfigError);
+    expect(() => resolveConfig({ chat_plaintext_allowed: 1 as never })).toThrow(ConfigError);
+    expect(() => resolveConfig({ chat_e2ee_max_bytes: 1.5 })).toThrow(ConfigError);
+    expect(() => resolveConfig({ chat_e2ee_max_bytes: 63 })).toThrow(ConfigError);
+    expect(() => resolveConfig({ chat_e2ee_max_bytes: 16385 })).toThrow(ConfigError);
+    expect(resolveConfig({ chat_e2ee_max_bytes: 64 }).chat_e2ee_max_bytes).toBe(64);
+    expect(resolveConfig({ chat_e2ee_max_bytes: 16384 }).chat_e2ee_max_bytes).toBe(16384);
+  });
+
+  test("the welcome frame lists chat, then chat-e2ee", () => {
+    expect(welcomeFeatures(startWith({}).welcome)).toEqual(["chat", "chat-e2ee"]);
+    expect(welcomeFeatures(startWith({ chat_e2ee_enabled: false }).welcome)).toEqual(["chat"]);
+  });
+
+  test("strict base64url decoding", () => {
+    expect(decodeBase64Url(NONCE)?.length).toBe(12);
+    expect(decodeBase64Url("AA==")).toBeNull();
+    expect(decodeBase64Url("A")).toBeNull();
+    expect(decodeBase64Url("AB")).toBeNull();
+    expect(decodeBase64Url("a+b/")).toBeNull();
+  });
+
+  test("relays the ciphertext to both members and stores none of it", () => {
+    const { engine, clock, code, welcome } = startWith({ chat_rate_count: 100 });
+    const joined = engine.httpRequest({
+      method: "POST",
+      path: `/api/parties/${code}/join`,
+      body: { userId: "u_b", deviceId: "d_b", displayName: "Bob" },
+    });
+    const guest = joined.response.body as { token: string };
+    engine.wsConnect("c2", code, { token: guest.token });
+
+    const sender = (welcome?.you as { memberId: string }).memberId;
+    const effects = engine.wsMessage("c1", { type: "chat", enc: 1, nonce: NONCE, ct: CT });
+    const sends = effects.filter((effect) => effect.kind === "send");
+    expect(sends.map((effect) => effect.connId)).toEqual(["c1", "c2"]);
+    for (const effect of sends) {
+      const frame = effect.kind === "send" ? effect.frame : {};
+      expect(frame).toEqual({
+        type: "chat",
+        memberId: sender,
+        displayName: "Alice",
+        enc: 1,
+        nonce: NONCE,
+        ct: CT,
+        atMs: 1000,
+      });
+      expect("text" in frame).toBe(false);
+    }
+
+    const snapshot = engine.snapshot();
+    expect(JSON.stringify(snapshot)).not.toContain(CT);
+    expect(JSON.stringify(snapshot)).not.toContain(NONCE);
+    const restored = createEngine({
+      config: {
+        create_rate_per_minute: 0,
+        state_heartbeat_ms: 60000,
+        chat_rate_count: 100,
+      },
+      now: clock.now,
+      random: seeded(),
+    });
+    restored.restore(snapshot);
+    expect(restored.wsMessage("c1", { type: "ping" }).length).toBe(1);
+  });
+
+  test("an encrypted frame is ignored when the extension is off", () => {
+    const { engine } = startWith({ chat_e2ee_enabled: false });
+    expect(engine.wsMessage("c1", { type: "chat", enc: 1, nonce: NONCE, ct: CT })).toEqual([]);
+  });
+
+  test("plaintext is refused when it is not allowed", () => {
+    const { engine } = startWith({ chat_plaintext_allowed: false });
+    expect(engine.wsMessage("c1", { type: "chat", text: "hello" })).toEqual([
+      {
+        kind: "send",
+        connId: "c1",
+        frame: {
+          type: "error",
+          error: "chat_plaintext_refused",
+          message: "This party only accepts encrypted messages.",
+        },
+      },
+    ]);
   });
 });
 

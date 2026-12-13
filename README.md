@@ -40,6 +40,14 @@ limit set, `/healthz` also reports the current load. See
 [docs/PROTOCOL.md](docs/PROTOCOL.md) section 4a and the settings table for the
 exact rules. The Android client shows a full server and creates on another one.
 
+## Encrypted chat
+
+The hub can relay end-to-end encrypted chat. A client sends `enc`, a 12-byte
+nonce and opaque ciphertext; the hub checks the encoding and the size and sends
+the frame to the room. It never holds a key and never sees plaintext, and it
+stores neither. The frame, the validation order and the client guidance are in
+[docs/PROTOCOL.md](docs/PROTOCOL.md) section 13.
+
 ## Live check
 
 `scripts/live-check.mjs` checks a running hub end to end: health, party

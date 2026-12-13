@@ -30,6 +30,9 @@ export const DEFAULT_CONFIG: EngineConfig = {
   presence_pings_per_minute: 20,
   presence_rate_limit_max_ips: 100000,
   chat_enabled: true,
+  chat_e2ee_enabled: true,
+  chat_plaintext_allowed: true,
+  chat_e2ee_max_bytes: 1280,
   chat_max_length: 300,
   chat_rate_count: 5,
   chat_rate_window_ms: 10000,
@@ -58,6 +61,7 @@ const INT_KEYS = [
   "presence_max_entries",
   "presence_pings_per_minute",
   "presence_rate_limit_max_ips",
+  "chat_e2ee_max_bytes",
   "chat_max_length",
   "chat_rate_count",
   "chat_rate_window_ms",
@@ -68,6 +72,7 @@ const MAX_CONNECTIONS_LIMIT = 1_000_000;
 
 /** Inclusive bounds of the chat extension settings. */
 const CHAT_RANGES: Record<string, [number, number]> = {
+  chat_e2ee_max_bytes: [64, 16384],
   chat_max_length: [1, 2000],
   chat_rate_count: [1, 100],
   chat_rate_window_ms: [1000, 600000],
@@ -141,6 +146,18 @@ export function resolveConfig(input: Partial<EngineConfig> = {}): EngineConfig {
       throw new ConfigError("chat_enabled must be a boolean");
     }
     config.chat_enabled = input.chat_enabled;
+  }
+  if (input.chat_e2ee_enabled !== undefined) {
+    if (typeof input.chat_e2ee_enabled !== "boolean") {
+      throw new ConfigError("chat_e2ee_enabled must be a boolean");
+    }
+    config.chat_e2ee_enabled = input.chat_e2ee_enabled;
+  }
+  if (input.chat_plaintext_allowed !== undefined) {
+    if (typeof input.chat_plaintext_allowed !== "boolean") {
+      throw new ConfigError("chat_plaintext_allowed must be a boolean");
+    }
+    config.chat_plaintext_allowed = input.chat_plaintext_allowed;
   }
   if (input.allowed_origins !== undefined) {
     if (

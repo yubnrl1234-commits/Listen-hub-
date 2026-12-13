@@ -1,0 +1,21 @@
+{
+  "name": "Plaintext refused, encrypted accepted",
+  "description": "chat_plaintext_allowed is false and encrypted chat is on. A plaintext chat frame gets error chat_plaintext_refused to the sender only, and nobody receives it. An encrypted frame still works and reaches both members. The welcome frame lists both features.",
+  "config": {"chat_enabled":true,"chat_e2ee_enabled":true,"chat_plaintext_allowed":false,"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"code":"<code>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","features":["chat","chat-e2ee"]},{"type":"members"}]},
+    {"do":"ws_connect","as":"B","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"members"}]},
+    {"do":"expect_frames","to":"B","frames":[{"type":"welcome","features":["chat","chat-e2ee"]},{"type":"members"}]},
+    {"do":"ws_send","as":"B","frame":{"type":"chat","text":"hello"}},
+    {"do":"expect_frames","to":"B","frames":[{"type":"error","error":"chat_plaintext_refused","message":"This party only accepts encrypted messages."}]},
+    {"do":"expect_no_frames","to":"A"},
+    {"do":"ws_send","as":"B","frame":{"type":"chat","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODxA"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"chat","memberId":"<member-id:B>","displayName":"Bob","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODxA","atMs":0}]},
+    {"do":"expect_frames","to":"B","frames":[{"type":"chat","memberId":"<member-id:B>","displayName":"Bob","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODxA","atMs":0}]}
+  ]
+}

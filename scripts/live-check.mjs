@@ -259,6 +259,39 @@ async function main() {
   }
   pass("chat", "both members received the chat frame with the right sender and text");
 
+  // 5a. encrypted chat, when the hub lists the feature. The bytes are random
+  // and opaque: this checks the relay, not the encryption.
+  if (Array.isArray(welcomeA.features) && welcomeA.features.includes("chat-e2ee")) {
+    const nonce = Buffer.from(crypto.getRandomValues(new Uint8Array(12))).toString("base64url");
+    const ct = Buffer.from(crypto.getRandomValues(new Uint8Array(40))).toString("base64url");
+    const markABeforeE2ee = a.cursor();
+    const markBBeforeE2ee = b.cursor();
+    a.send({ type: "chat", enc: 1, nonce, ct });
+    const echoA = await a.waitFor(
+      (frame) => frame.type === "chat",
+      "encrypted chat frame",
+      markABeforeE2ee,
+    );
+    const echoB = await b.waitFor(
+      (frame) => frame.type === "chat",
+      "encrypted chat frame",
+      markBBeforeE2ee,
+    );
+    for (const [who, frame] of [
+      ["A", echoA],
+      ["B", echoB],
+    ]) {
+      if (frame.enc !== 1) fail("chat-e2ee", `${who} got enc ${JSON.stringify(frame.enc)}`);
+      if (frame.nonce !== nonce) fail("chat-e2ee", `${who} got a different nonce`);
+      if (frame.ct !== ct) fail("chat-e2ee", `${who} got a different ciphertext`);
+      if ("text" in frame) fail("chat-e2ee", `${who} got a text field`);
+      if (frame.memberId !== memberIdA) fail("chat-e2ee", `${who} got the wrong sender`);
+    }
+    pass("chat-e2ee", "both members received the encrypted frame unchanged and with no text");
+  } else {
+    warn("the welcome frame does not list chat-e2ee, so encrypted chat was not checked");
+  }
+
   // 6. a play control from the host reaches B as a playing state
   const markBBeforePlay = b.cursor();
   a.send({ type: "control", action: "play", positionMs: 0 });
