@@ -112,13 +112,25 @@ its alias, so `you.memberId` of alias A is `"<member-id:A>"`.
 | 30-capacity-soft-to-hard | creates stop at the soft limit, joins and rejoins continue to the hard limit |
 | 31-capacity-join-hard | a join and a token rejoin refused at the hard limit |
 | 32-capacity-unset | both limits at 0 keeps the old create, join and health bodies |
+| 29-chat-e2ee-basic | welcome lists `chat` and `chat-e2ee`, one encrypted frame relayed unchanged, nothing stored |
+| 30-chat-e2ee-validation | bad base64url, padding, 11- and 13-byte nonces, `enc` type and value, `chat_empty`, `chat_too_long`, exact limit |
+| 31-chat-e2ee-rate-limit | plaintext and encrypted messages share one window |
+| 32-chat-plaintext-refused | `chat_plaintext_allowed` false: `chat_plaintext_refused`, encrypted still works |
+| 33-chat-e2ee-disabled | `chat_e2ee_enabled` false: welcome lists only `chat`, encrypted frames ignored |
 
 Room chat is an extension of the reference protocol, described in
 [§12 of PROTOCOL.md](../PROTOCOL.md#12-extension-chat-implemented-in-listen-hub-absent-from-the-reference-server).
-The vector runner starts every scenario with `chat_enabled: false`, so the
-existing scenarios keep the reference welcome frame without `features`. A
-scenario that sets `chat_enabled` in its own `config` overrides that default;
-scenarios 23 to 28 do so.
+Room chat and encrypted chat are extensions, described in
+[§12](../PROTOCOL.md#12-extension-chat-implemented-in-listen-hub-absent-from-the-reference-server)
+and [§13](../PROTOCOL.md#13-extension-end-to-end-encrypted-chat-implemented-in-listen-hub-absent-from-the-reference-server)
+of PROTOCOL.md. The vector runner starts every scenario with `chat_enabled` and
+`chat_e2ee_enabled` false, so the existing scenarios keep the reference welcome
+frame without `features`. A scenario that sets either key in its own `config`
+overrides that default; scenarios 23 to 28 and 29 to 33 do so.
+
+The encrypted chat scenarios use the numbers 29 to 33, the same numbers as the
+capacity scenarios. The file names differ, and the runner reads every file, so
+both sets run.
 
 ## Provenance
 

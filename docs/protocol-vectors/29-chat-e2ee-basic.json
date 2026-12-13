@@ -1,0 +1,21 @@
+{
+  "name": "Encrypted chat reaches both members unchanged",
+  "description": "With chat and encrypted chat on, the welcome frame lists features [\"chat\",\"chat-e2ee\"]. Alice sends one encrypted frame: she and Bob both receive it once with her member id, her current display name, enc 1, the same nonce and ciphertext and the server clock. There is no text field, no sequence number and no activity frame. The party snapshot holds no nonce and no ciphertext.",
+  "config": {"chat_enabled":true,"chat_e2ee_enabled":true,"chat_rate_count":100,"state_heartbeat_ms":60000},
+  "clock": "fake, starts at 0 ms, advanced by steps",
+  "steps": [
+    {"do":"http","as":"A","method":"POST","path":"/api/parties","body":{"userId":"u_alice","deviceId":"d_alice","displayName":"Alice"},"expect":{"status":201,"body":{"code":"<code>","token":"<token>"}}},
+    {"do":"http","as":"B","method":"POST","path":"/api/parties/<code>/join","body":{"userId":"u_bob","deviceId":"d_bob","displayName":"Bob"},"expect":{"status":200,"body":{"code":"<code>"}}},
+    {"do":"ws_connect","as":"A","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"welcome","features":["chat","chat-e2ee"]},{"type":"members"}]},
+    {"do":"ws_connect","as":"B","party":"<code>"},
+    {"do":"expect_frames","to":"A","frames":[{"type":"members"}]},
+    {"do":"expect_frames","to":"B","frames":[{"type":"welcome","features":["chat","chat-e2ee"]},{"type":"members"}]},
+    {"do":"ws_send","as":"A","frame":{"type":"chat","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw"}},
+    {"do":"expect_frames","to":"A","frames":[{"type":"chat","memberId":"<member-id:A>","displayName":"Alice","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw","atMs":0}]},
+    {"do":"expect_frames","to":"B","frames":[{"type":"chat","memberId":"<member-id:A>","displayName":"Alice","enc":1,"nonce":"AAECAwQFBgcICQoL","ct":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-Pw","atMs":0}]},
+    {"do":"expect_no_frames","to":"A"},
+    {"do":"expect_no_frames","to":"B"},
+    {"do":"http","as":"A","method":"GET","path":"/api/parties/<code>","headers":{"Authorization":"Bearer <token:A>"},"expect":{"status":200,"body":{"code":"<code>"}}}
+  ]
+}

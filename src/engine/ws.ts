@@ -60,7 +60,10 @@ export function wsConnect(
 
   rt.state.conns[connId] = { partyCode: party.code, memberId: member.memberId };
   markConnected(party, member, true, rt.now());
-  rt.send(connId, welcomeFrame(member, party, rt.now(), rt.config.chat_enabled));
+  rt.send(
+    connId,
+    welcomeFrame(member, party, rt.now(), rt.config.chat_enabled, rt.config.chat_e2ee_enabled),
+  );
   rt.broadcast(party, membersFrame(party, rt.now()));
   return { ok: true, subprotocol, effects: rt.takeEffects() };
 }
@@ -126,6 +129,11 @@ export function wsMessage(rt: Runtime, connId: string, frame: unknown): Effect[]
   // A chat frame needs a connected sender and a party that has chat on; a
   // disabled or unconnected chat frame is ignored like an unknown type.
   if (kind === "chat" && (!rt.config.chat_enabled || !member.connected)) {
+    return rt.takeEffects();
+  }
+  // An encrypted chat frame on a server with the extension off is ignored like
+  // an unknown type, so it costs no frame budget.
+  if (kind === "chat" && raw.enc !== undefined && !rt.config.chat_e2ee_enabled) {
     return rt.takeEffects();
   }
 

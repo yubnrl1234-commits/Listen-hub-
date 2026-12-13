@@ -35,8 +35,9 @@ needed.
 All settings are variables. In the dashboard open the Worker, then
 **Settings**, then **Variables and secrets**, and add a variable. The names are
 the same as the Node adapter: `JAM_MAX_MEMBERS`, `JAM_STATE_HEARTBEAT_MS`,
-`JAM_ALLOWED_ORIGINS`, `JAM_CHAT_ENABLED` and the rest. The Node adapter README
-has the full table with defaults.
+`JAM_ALLOWED_ORIGINS`, `JAM_CHAT_ENABLED`, `JAM_CHAT_E2EE_ENABLED`,
+`JAM_CHAT_PLAINTEXT_ALLOWED`, `JAM_CHAT_E2EE_MAX_BYTES` and the rest. The Node
+adapter README has the full table with defaults.
 
 A new value applies to a new object instance. A value that does not parse logs
 a warning and the default is used, so a bad variable cannot stop the Worker.
@@ -70,6 +71,14 @@ token: the WebSocket handshake needs it.
 `GET /`, `GET /api/time`, `GET /invite/{code}` and every unknown path answer
 `404` on this adapter. The Node adapter serves `/` and `/api/time`; these two
 need service-wide counts and one clock, and Durable Objects do not share them.
+
+## Encrypted chat
+
+The worker relays end-to-end encrypted chat like the Node adapter. The room key
+stays on the clients; the hub sees only a nonce and opaque ciphertext. The three
+settings are `JAM_CHAT_E2EE_ENABLED` (`true`), `JAM_CHAT_PLAINTEXT_ALLOWED`
+(`true`) and `JAM_CHAT_E2EE_MAX_BYTES` (`1280`). See
+[docs/PROTOCOL.md](../../../docs/PROTOCOL.md) §13 for the frame.
 
 ## Capacity and reserve
 

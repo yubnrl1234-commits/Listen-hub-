@@ -150,6 +150,12 @@ export interface EngineConfig {
   presence_rate_limit_max_ips: number;
   /** Extension settings: room chat, absent from the reference server. */
   chat_enabled: boolean;
+  /** Extension: relay end-to-end encrypted chat frames. */
+  chat_e2ee_enabled: boolean;
+  /** Extension: allow the plaintext chat frame. */
+  chat_plaintext_allowed: boolean;
+  /** Extension: largest accepted decoded ciphertext, in bytes. */
+  chat_e2ee_max_bytes: number;
   chat_max_length: number;
   chat_rate_count: number;
   chat_rate_window_ms: number;

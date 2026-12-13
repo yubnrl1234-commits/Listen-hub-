@@ -83,6 +83,7 @@ export function welcomeFrame(
   party: PartyState,
   serverMs: number,
   chatEnabled = false,
+  e2eeEnabled = false,
 ): Record<string, unknown> {
   const frame: Record<string, unknown> = {
     type: "welcome",
@@ -91,7 +92,7 @@ export function welcomeFrame(
     serverMs,
   };
   // Additive: the reference frame has no features key at all.
-  if (chatEnabled) frame.features = ["chat"];
+  if (chatEnabled) frame.features = e2eeEnabled ? ["chat", "chat-e2ee"] : ["chat"];
   return frame;
 }
 

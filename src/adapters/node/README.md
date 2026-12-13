@@ -57,6 +57,9 @@ are an extension of this repository and use the same `JAM_` prefix.
 | `JAM_PRESENCE_RATE_LIMIT_MAX_IPS` | `100000` | as above |
 | `JAM_TRUST_PROXY` | `off` | reference name for `TRUST_PROXY`; `TRUST_PROXY` wins |
 | `JAM_CHAT_ENABLED` | `on` | room chat on or off |
+| `JAM_CHAT_E2EE_ENABLED` | `on` | relay end-to-end encrypted chat frames |
+| `JAM_CHAT_PLAINTEXT_ALLOWED` | `on` | allow the plaintext `chat` frame |
+| `JAM_CHAT_E2EE_MAX_BYTES` | `1280` | largest decoded ciphertext, `64..16384` |
 | `JAM_CHAT_MAX_LENGTH` | `300` | longest chat message, in Unicode code points |
 | `JAM_CHAT_RATE_COUNT` | `5` | chat messages one member may send per window |
 | `JAM_CHAT_RATE_WINDOW_MS` | `10000` | length of the chat rate window |
@@ -66,6 +69,16 @@ Example:
 ```sh
 PORT=9000 JAM_ALLOWED_ORIGINS=https://app.example.org JAM_CHAT_MAX_LENGTH=500 npm start
 ```
+
+## Encrypted chat
+
+With `JAM_CHAT_E2EE_ENABLED=on` the hub also relays end-to-end encrypted chat.
+The client sends an opaque nonce and ciphertext; the hub checks only the
+encoding and the size, then sends the frame to the room. It never holds a key
+and never sees plaintext. The exact frame and validation order are in
+[docs/PROTOCOL.md](../../../docs/PROTOCOL.md) §13. With
+`JAM_CHAT_PLAINTEXT_ALLOWED=off` the hub refuses plaintext chat, so a client must
+encrypt everything.
 
 ## Capacity and reserve
 

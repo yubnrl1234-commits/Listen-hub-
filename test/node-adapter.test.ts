@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import WebSocket from "ws";
 
 import { startServer, type RunningServer } from "../src/adapters/node/server.js";
+import { parseEnvConfig } from "../src/adapters/shared/config.js";
 
 interface Conn {
   ws: WebSocket;
@@ -80,6 +81,31 @@ describe("node adapter", () => {
 
   afterAll(async () => {
     await server.close();
+  });
+
+  test("encrypted chat settings come from the environment", () => {
+    const parsed = parseEnvConfig({
+      JAM_CHAT_E2EE_ENABLED: "false",
+      JAM_CHAT_PLAINTEXT_ALLOWED: "off",
+      JAM_CHAT_E2EE_MAX_BYTES: "64",
+    });
+    expect(parsed.issues).toEqual([]);
+    expect(parsed.settings).toMatchObject({
+      chat_e2ee_enabled: false,
+      chat_plaintext_allowed: false,
+      chat_e2ee_max_bytes: 64,
+    });
+
+    const bad = parseEnvConfig({
+      JAM_CHAT_E2EE_ENABLED: "maybe",
+      JAM_CHAT_E2EE_MAX_BYTES: "63",
+    });
+    expect(bad.settings.chat_e2ee_enabled).toBeUndefined();
+    expect(bad.settings.chat_e2ee_max_bytes).toBeUndefined();
+    expect(bad.issues.map((issue) => issue.name)).toEqual([
+      "JAM_CHAT_E2EE_ENABLED",
+      "chat_e2ee_max_bytes",
+    ]);
   });
 
   test("serves /healthz", async () => {
@@ -171,7 +197,7 @@ describe("node adapter", () => {
     });
     expect(first.ws.protocol).toBe("bitchord.v1");
     const welcome = await first.next((frame) => frame.type === "welcome");
-    expect(welcome.features).toEqual(["chat"]);
+    expect(welcome.features).toEqual(["chat", "chat-e2ee"]);
 
     const join = await fetch(`${base}/api/parties/${host.code}/join`, {
       method: "POST",
