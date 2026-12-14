@@ -1,0 +1,302 @@
+#!/usr/bin/env bash
+# listen-hub command: status, logs, update, rollback, selftest, config, info,
+# uninstall. Installed as /usr/local/bin/listen-hub by deploy/install.sh.
+set -euo pipefail
+
+HUB_DIR="${LISTEN_HUB_DIR:-/opt/listen-hub}"
+ENV_FILE="$HUB_DIR/.env"
+META_FILE="$HUB_DIR/hub.meta"
+REPO_URL="https://github.com/yubnrl1234-commits/Listen-hub-"
+
+die() {
+	printf 'listen-hub: %s\n' "$*" >&2
+	exit 1
+}
+
+usage() {
+	cat <<EOF
+Usage: listen-hub <command>
+
+  status              container state, version and the /healthz output
+  logs [-f]           last 100 log lines, or follow them with -f
+  update [--version]  move to a newer image; automatic rollback on failure
+  rollback            go back to the version recorded before the last update
+  selftest            run the end-to-end check against the running hub
+  config              open .env in \$EDITOR (or nano), then restart
+  info                print the registry entry for this hub
+  uninstall           stop and remove the containers
+EOF
+}
+
+need_install() {
+	[[ -d $HUB_DIR ]] || die "no install directory at $HUB_DIR. Run deploy/install.sh first."
+	[[ -f $ENV_FILE ]] || die "no settings at $ENV_FILE. Run deploy/install.sh first."
+	command -v docker >/dev/null 2>&1 || die "Docker is not installed. Run deploy/install.sh first."
+}
+
+env_get() { sed -n "s/^$1=//p" "$ENV_FILE" 2>/dev/null | head -1; }
+
+env_set() {
+	local key=$1 value=$2
+	if grep -qE "^$key=" "$ENV_FILE"; then
+		sed -i "s|^$key=.*|$key=$value|" "$ENV_FILE"
+	else
+		printf '%s=%s\n' "$key" "$value" >>"$ENV_FILE"
+	fi
+}
+
+meta_get() { sed -n "s/^$1=//p" "$META_FILE" 2>/dev/null | head -1; }
+
+meta_set() {
+	local key=$1 value=$2
+	if [[ ! -f $META_FILE ]]; then
+		: >"$META_FILE"
+	fi
+	if grep -qE "^$key=" "$META_FILE"; then
+		sed -i "s|^$key=.*|$key=$value|" "$META_FILE"
+	else
+		printf '%s=%s\n' "$key" "$value" >>"$META_FILE"
+	fi
+}
+
+compose() { (cd "$HUB_DIR" && docker compose "$@"); }
+
+hub_id() { compose ps -q hub 2>/dev/null | head -1 || true; }
+
+hub_health() {
+	local id state
+	id=$(hub_id)
+	if [[ -z $id ]]; then
+		printf 'not running'
+		return 0
+	fi
+	state=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null || printf 'unknown')
+	printf '%s' "$state"
+}
+
+wait_healthy() {
+	local seconds=$1 waited=0
+	while ((waited < seconds)); do
+		if [[ $(hub_health) == healthy ]]; then
+			return 0
+		fi
+		sleep 2
+		waited=$((waited + 2))
+	done
+	return 1
+}
+
+domain() {
+	local name
+	name=$(env_get DOMAIN)
+	[[ -n $name ]] || die "DOMAIN is not set in $ENV_FILE"
+	printf '%s' "$name"
+}
+
+health_json() {
+	local name
+	name=$(domain)
+	if curl -fsS --max-time 5 "https://$name/healthz" 2>/dev/null; then
+		return 0
+	fi
+	# Caddy may not have the certificate yet; ask the hub from inside instead.
+	compose exec -T hub node -e \
+		"fetch('http://127.0.0.1:8788/healthz').then(r=>r.text()).then(t=>console.log(t))" 2>/dev/null ||
+		die "no answer from /healthz. Is the stack running? Try: docker compose -f $HUB_DIR/docker-compose.yml ps"
+}
+
+selftest() {
+	compose exec -T hub node scripts/live-check.mjs http://127.0.0.1:8788
+}
+
+cmd_status() {
+	need_install
+	compose ps
+	printf '\nversion: %s (previous: %s)\n' "$(meta_get version)" "$(meta_get previous)"
+	printf 'health: %s\n' "$(hub_health)"
+	printf '/healthz: %s\n' "$(health_json)"
+	printf '\nlast 5 log lines:\n'
+	compose logs --tail 5 hub 2>/dev/null || true
+}
+
+cmd_logs() {
+	need_install
+	if [[ ${1:-} == -f ]]; then
+		compose logs -f --tail 100
+	else
+		compose logs --tail 100
+	fi
+}
+
+cmd_selftest() {
+	need_install
+	if selftest; then
+		printf '\nlisten-hub: the hub passed the self-test.\n'
+	else
+		die "the hub did not pass the self-test. Run: listen-hub logs"
+	fi
+}
+
+switch_version() {
+	local target=$1 previous
+	previous=$(env_get HUB_VERSION)
+	printf 'listen-hub: moving from %s to %s\n' "$previous" "$target"
+	meta_set previous "$previous"
+	meta_set version "$target"
+	env_set HUB_VERSION "$target"
+	compose pull || die "could not pull version $target. Is the image name right and the package public?"
+	compose up -d || die "could not start version $target."
+	if wait_healthy 60 && selftest; then
+		printf 'listen-hub: version %s is running and passed the self-test.\n' "$target"
+		return 0
+	fi
+	return 1
+}
+
+cmd_update() {
+	need_install
+	local target="latest" previous
+	while (($# > 0)); do
+		case $1 in
+		--version)
+			target=${2:-}
+			[[ -n $target ]] || die "--version needs a value, for example --version 1.2.0"
+			shift 2
+			;;
+		*) die "unknown option for update: $1" ;;
+		esac
+	done
+	previous=$(env_get HUB_VERSION)
+	[[ -n $previous ]] || previous=$(meta_get version)
+	if [[ $target == "$previous" && $target != latest ]]; then
+		printf 'listen-hub: version %s is already running. Use rollback or --version X.\n' "$target"
+		return 0
+	fi
+	if switch_version "$target"; then
+		return 0
+	fi
+	printf 'listen-hub: version %s did not pass. Putting %s back.\n' "$target" "$previous" >&2
+	compose logs --tail 20 hub >&2 || true
+	env_set HUB_VERSION "$previous"
+	meta_set version "$previous"
+	meta_set previous ""
+	compose pull || true
+	if compose up -d && wait_healthy 60; then
+		printf 'listen-hub: back on %s. The new version was not kept.\n' "$previous"
+		printf 'Check the log with: listen-hub logs\n'
+		exit 1
+	fi
+	die "could not bring $previous back either. Run: listen-hub logs, then look at $HUB_DIR"
+}
+
+cmd_rollback() {
+	need_install
+	local current previous
+	current=$(env_get HUB_VERSION)
+	previous=$(meta_get previous)
+	if [[ -z $previous ]]; then
+		die "no previous version is recorded. Use: listen-hub update --version X"
+	fi
+	switch_version "$previous" || die "the previous version did not come up. Save the log: listen-hub logs > log.txt"
+	meta_set previous "$current"
+	printf 'listen-hub: rolled back to %s (previous is now %s).\n' "$previous" "$current"
+}
+
+cmd_config() {
+	need_install
+	local editor=${EDITOR:-}
+	if [[ -z $editor ]]; then
+		editor=nano
+	fi
+	if command -v "$editor" >/dev/null 2>&1; then
+		"$editor" "$ENV_FILE"
+	else
+		printf 'listen-hub: %s is not installed. Edit %s by hand.\n' "$editor" "$ENV_FILE" >&2
+		return 1
+	fi
+	if (($(stat -c %a "$ENV_FILE") != 600)); then
+		chmod 600 "$ENV_FILE"
+	fi
+	printf 'listen-hub: restarting to use the new settings...\n'
+	compose up -d --force-recreate
+	if wait_healthy 60; then
+		printf 'listen-hub: the hub is healthy with the new settings.\n'
+	else
+		die "the hub did not become healthy. Run: listen-hub logs"
+	fi
+}
+
+cmd_info() {
+	need_install
+	local label id name region operator
+	name=$(domain)
+	label=$(meta_get label)
+	label=${label:-$name}
+	region=$(meta_get region)
+	operator=$(meta_get operator)
+	id=$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-32)
+	while ((${#id} < 3)); do id="$id-hub"; done
+	cat <<EOF
+{
+  "id": "$id",
+  "label": "$label",
+  "address": "https://$name",
+  "region": "${region:-global}",
+  "tier": "community",
+  "status": "active",
+  "operator": "${operator:-change-me}"
+}
+EOF
+	printf '\nSend this entry to the registry: %s/blob/main/registry/README.md\n' "$REPO_URL"
+}
+
+cmd_uninstall() {
+	need_install
+	local answer=""
+	printf 'This stops and removes the hub containers. Docker stays installed.\n'
+	read -r -p "Stop and remove the containers? [y/N]: " answer || true
+	if [[ $answer != y ]]; then
+		printf 'listen-hub: nothing was removed.\n'
+		return 0
+	fi
+	compose down || die "could not remove the containers. Run: docker compose -f $HUB_DIR/docker-compose.yml down"
+	printf 'listen-hub: the containers are gone.\n'
+	printf 'Kept: Docker itself, the firewall rules and any image you pulled.\n'
+
+	read -r -p "Also delete the Caddy volumes (certificates)? [y/N]: " answer || true
+	if [[ $answer == y ]]; then
+		docker volume rm listen-hub_caddy_data listen-hub_caddy_config >/dev/null 2>&1 ||
+			printf 'listen-hub: the volumes were already gone.\n'
+		printf 'listen-hub: the volumes are gone.\n'
+	else
+		printf 'Kept: the Caddy volumes.\n'
+	fi
+
+	read -r -p "Also delete the install directory $HUB_DIR? [y/N]: " answer || true
+	if [[ $answer == y ]]; then
+		rm -rf "$HUB_DIR"
+		printf 'listen-hub: %s is gone.\n' "$HUB_DIR"
+	else
+		printf 'Kept: %s (settings and compose file).\n' "$HUB_DIR"
+	fi
+	printf 'The listen-hub command is still at /usr/local/bin/listen-hub. Remove it with: sudo rm /usr/local/bin/listen-hub\n'
+}
+
+main() {
+	local command=${1:-}
+	[[ $# -gt 0 ]] && shift
+	case $command in
+	status) cmd_status ;;
+	logs) cmd_logs "${1:-}" ;;
+	update) cmd_update "$@" ;;
+	rollback) cmd_rollback ;;
+	selftest) cmd_selftest ;;
+	config) cmd_config ;;
+	info) cmd_info ;;
+	uninstall) cmd_uninstall ;;
+	"" | help | --help | -h) usage ;;
+	*) usage; printf '\nunknown command: %s\n' "$command" >&2; exit 1 ;;
+	esac
+}
+
+main "$@"

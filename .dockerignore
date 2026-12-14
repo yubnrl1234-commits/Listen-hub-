@@ -1,0 +1,9 @@
+# The build context is the repository root, so this file lives there.
+node_modules
+dist
+.git
+android
+docs
+test
+registry
+deploy/README.md

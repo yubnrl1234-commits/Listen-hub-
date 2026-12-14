@@ -55,6 +55,12 @@ format, the rules and the client verification are in
 [docs/REGISTRY.md](docs/REGISTRY.md). How to add a server, and how the maintainer
 signs the list, is in [registry/README.md](registry/README.md).
 
+## Deploy kit
+
+A ready-to-deploy container image, a compose file with automatic HTTPS, and an
+installer for a fresh Ubuntu or Debian server, with updates, rollback and a
+self-test. Start at [deploy/README.md](deploy/README.md).
+
 ## Live check
 
 `scripts/live-check.mjs` checks a running hub end to end: health, party
