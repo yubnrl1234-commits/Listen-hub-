@@ -76,13 +76,22 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
-          docker run -d --name hub-check -p 8788:8788 "${{ steps.name.outputs.image }}:sha-${GITHUB_SHA::7}"
-          for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8788/healthz | grep -q '"ok":true'; then break; fi
-            sleep 1
+          image="${{ steps.name.outputs.image }}:sha-${GITHUB_SHA::7}"
+          docker run -d --name hub-check -p 8788:8788 "$image"
+          ok=0
+          for _ in $(seq 1 60); do
+            state=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' hub-check)
+            if [ "$state" = healthy ]; then ok=1; break; fi
+            sleep 2
           done
+          if [ "$ok" != 1 ]; then
+            docker ps -a
+            docker inspect -f '{{json .State.Health}}' hub-check || true
+            docker logs hub-check || true
+            echo "the container did not become healthy"
+            exit 1
+          fi
           curl -fsS http://127.0.0.1:8788/healthz
-          test "$(docker inspect -f '{{.State.Health.Status}}' hub-check)" = healthy
           node scripts/live-check.mjs http://127.0.0.1:8788
           docker rm -f hub-check
 
