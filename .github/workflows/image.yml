@@ -1,0 +1,171 @@
+name: image
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "deploy/**"
+      - "package*.json"
+      - "scripts/live-check.mjs"
+  push:
+    branches: ["main"]
+    paths:
+      - "src/**"
+      - "deploy/**"
+      - "package*.json"
+      - "scripts/live-check.mjs"
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+        id: buildx
+
+      - name: Image name
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/listen-hub" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to ghcr.io
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tags
+        id: tags
+        run: |
+          set -euo pipefail
+          image="${{ steps.name.outputs.image }}"
+          tags="$image:sha-${GITHUB_SHA::7}"
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            tags="$tags,$image:latest"
+          fi
+          case "$GITHUB_REF" in
+            refs/tags/v*) tags="$tags,$image:${GITHUB_REF_NAME#v}" ;;
+          esac
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        id: push
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
+          push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ github.event_name == 'pull_request' }}
+          tags: ${{ steps.tags.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run the image and check it
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          docker run -d --name hub-check -p 8788:8788 "${{ steps.name.outputs.image }}:sha-${GITHUB_SHA::7}"
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8788/healthz | grep -q '"ok":true'; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8788/healthz
+          test "$(docker inspect -f '{{.State.Health.Status}}' hub-check)" = healthy
+          node scripts/live-check.mjs http://127.0.0.1:8788
+          docker rm -f hub-check
+
+  kit-test:
+    name: kit test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shellcheck
+        run: shellcheck deploy/*.sh deploy/hubctl
+
+      - name: Build the image for the local architecture
+        run: docker build -f deploy/Dockerfile -t listen-hub:ci .
+
+      - name: Start the stack and check HTTPS
+        run: |
+          set -euo pipefail
+          cd deploy
+          printf 'DOMAIN=localhost\nHUB_IMAGE=listen-hub\nHUB_VERSION=ci\n' > .env
+          docker compose up -d
+          ok=0
+          for _ in $(seq 1 60); do
+            if curl -ksSf https://localhost/healthz 2>/dev/null | grep -q '"ok":true'; then ok=1; break; fi
+            sleep 2
+          done
+          if [ "$ok" != 1 ]; then
+            docker compose logs
+            echo "the stack did not answer on https://localhost/healthz"
+            exit 1
+          fi
+          curl -ksS https://localhost/healthz
+          docker compose exec -T hub node scripts/live-check.mjs http://127.0.0.1:8788
+          test "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q hub)")" = healthy
+          docker compose down -v
+
+      - name: Install kit, dry run
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          marker="$tmp/marker"
+          touch "$marker"
+          ./deploy/install.sh --dry-run --yes --skip-dns --domain example.com --dir "$tmp/opt/listen-hub"
+          test -z "$(sudo find /etc /opt /usr/local -xdev -newer "$marker" 2>/dev/null | grep -v "^$tmp" || true)"
+          test ! -e /usr/local/bin/listen-hub
+          test ! -e /opt/listen-hub
+          echo "the dry run changed nothing outside $tmp"
+
+  release:
+    name: release assets
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Render the assets
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/listen-hub"
+          mkdir -p release
+          sed -e "s|^DEFAULT_VERSION=.*|DEFAULT_VERSION=\"$version\"|" \
+              -e "s|^DEFAULT_IMAGE=.*|DEFAULT_IMAGE=\"$image\"|" \
+              deploy/install.sh > release/install.sh
+          chmod 0755 release/install.sh
+          cp deploy/docker-compose.yml deploy/Caddyfile release/
+          install -m 0755 deploy/hubctl release/hubctl
+          (cd release && sha256sum install.sh docker-compose.yml Caddyfile hubctl > SHA256SUMS)
+          cat release/SHA256SUMS
+
+      - name: Attach the assets to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "the release already exists"
+          else
+            gh release create "$GITHUB_REF_NAME" --prerelease --verify-tag \
+              --title "$GITHUB_REF_NAME" \
+              --notes "Deploy kit for $GITHUB_REF_NAME. Start with deploy/README.md in the repository."
+          fi
+          gh release upload "$GITHUB_REF_NAME" release/* --clobber

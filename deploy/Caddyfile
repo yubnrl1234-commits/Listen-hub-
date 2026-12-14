@@ -1,0 +1,15 @@
+# Automatic HTTPS for one domain. DOMAIN comes from .env through compose.
+{$DOMAIN} {
+	# Compression off on the WebSocket path, on everywhere else.
+	@static not path /ws/*
+	encode @static zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	# WebSockets work through reverse_proxy: the upgrade headers pass through.
+	reverse_proxy hub:8788
+}
