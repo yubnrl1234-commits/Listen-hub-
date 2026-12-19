@@ -55,6 +55,9 @@ format, the rules and the client verification are in
 [docs/REGISTRY.md](docs/REGISTRY.md). How to add a server, and how the maintainer
 signs the list, is in [registry/README.md](registry/README.md).
 
+Want to donate a server? [docs/DONATE_A_SERVER.md](docs/DONATE_A_SERVER.md) is a
+phone-first guide: what a server does, how to run one, and how to submit it.
+
 ## Deploy kit
 
 A ready-to-deploy container image, a compose file with automatic HTTPS, and an

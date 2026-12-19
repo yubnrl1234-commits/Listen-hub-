@@ -1,0 +1,31 @@
+{
+  "servers": [
+    {
+      "id": "cloudflare-main",
+      "label": "Cloudflare (official)",
+      "address": "https://listen-hub.yubnrl1234.workers.dev",
+      "region": "global",
+      "tier": "official",
+      "status": "active",
+      "operator": "yubnrl1234-commits"
+    },
+    {
+      "id": "cloudflare-b",
+      "label": "Cloudflare B (official)",
+      "address": "https://REPLACE-ME-CF-B",
+      "region": "global",
+      "tier": "official",
+      "status": "active",
+      "operator": "yubnrl1234-commits"
+    },
+    {
+      "id": "render-eu",
+      "label": "Render (official)",
+      "address": "https://REPLACE-ME-RENDER",
+      "region": "global",
+      "tier": "official",
+      "status": "active",
+      "operator": "yubnrl1234-commits"
+    }
+  ]
+}

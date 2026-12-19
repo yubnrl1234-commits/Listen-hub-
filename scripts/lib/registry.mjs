@@ -16,7 +16,7 @@ export const LIMITS = Object.freeze({
   staleGraceMs: 14 * 24 * 60 * 60 * 1000,
   /** issuedAtMs may be at most this far in the future. */
   futureIssuedMs: 24 * 60 * 60 * 1000,
-  /** At most this many active servers per operator. */
+  /** At most this many active community servers per operator. Official servers have no per-operator limit. */
   maxActivePerOperator: 2,
   /** The only payload version this client accepts. */
   payloadVersion: 1,
@@ -223,7 +223,7 @@ export function validateRegistry(document) {
     } else {
       addresses.set(normalised, index);
     }
-    if (entry.status === "active") {
+    if (entry.status === "active" && entry.tier === "community") {
       const count = (activePerOperator.get(entry.operator) ?? 0) + 1;
       activePerOperator.set(entry.operator, count);
       if (count > LIMITS.maxActivePerOperator) {
@@ -231,7 +231,7 @@ export function validateRegistry(document) {
           problem(
             where,
             "operator-active-limit",
-            `operator ${entry.operator} already has ${LIMITS.maxActivePerOperator} active servers`,
+            `operator ${entry.operator} already has ${LIMITS.maxActivePerOperator} active community servers`,
           ),
         );
       }

@@ -6,10 +6,19 @@ rules and the client verification are in [../docs/REGISTRY.md](../docs/REGISTRY.
 ```
 registry/
   servers.json        the source list; a pull request adds one entry here
+  servers.example.json  example only: the list plus two placeholder official entries
   public-keys.json    the public signing keys that apps trust
   dist/               the signed output, written by the tools, not committed
 ```
 
+`servers.example.json` is not read, validated or signed. It holds the current
+list plus two placeholder official entries (`cloudflare-b` and `render-eu`).
+Their addresses (`https://REPLACE-ME-CF-B` and `https://REPLACE-ME-RENDER`)
+must be replaced with the real addresses. To add one, copy the entry into
+`servers.json` with the real address.
+
+New here? [../docs/DONATE_A_SERVER.md](../docs/DONATE_A_SERVER.md) is a
+phone-first guide to donating a server.
 ## Add a server
 
 1. Fork the repository.
@@ -31,7 +40,8 @@ registry/
    from 3 to 32 characters.
 4. Put your own host in `address`. It must be `https`, use a DNS name, and carry
    no username, query or fragment. A port and a path are allowed.
-5. Set `operator` to your handle. One operator may have at most 2 active servers.
+5. Set `operator` to your handle. One operator may have at most 2 active
+   community servers. Official servers have no per-operator limit.
 6. Run the check yourself:
 
    ```sh
@@ -43,8 +53,9 @@ registry/
 ## What CI checks
 
 - Every rule of [../docs/REGISTRY.md](../docs/REGISTRY.md): fields, formats,
-  address rules, unique `id`, unique normalised address, at most 2 active servers
-  per operator, at most 200 servers.
+  address rules, unique `id`, unique normalised address, at most 2 active
+  community servers per operator (official servers do not count), at most 200
+  servers.
 - With `--probe`, each new or changed active entry must answer
   `GET <address>/healthz` within 5 seconds with a JSON body that holds
   `"ok": true`. Redirects are not followed. At most 10 entries are probed in one
@@ -84,6 +95,11 @@ probes it again.
    touches `registry/`, every Monday at 03:00 UTC, and on a manual run. It
    validates, signs, verifies its own output against `public-keys.json`, and
    replaces the asset `servers.signed.json` in the pre-release `registry-latest`.
+   It also publishes the same file to the orphan branch `registry-data`, so
+   clients can fetch it at a direct URL that does not redirect:
+   `https://raw.githubusercontent.com/<owner>/<repo>/registry-data/servers.signed.json`.
+   See [../docs/REGISTRY.md](../docs/REGISTRY.md), section "Where clients fetch
+   the list".
 
 5. Never commit the private key and never paste it into a pull request, an issue
    or a chat.

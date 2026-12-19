@@ -4,9 +4,30 @@ A signed list of hubs that an app can fetch and add to its server list. The
 registry proves that a list came from the maintainer. It does not prove that a
 listed server is trustworthy.
 
-The published file is `servers.signed.json`, an asset of the GitHub pre-release
+The published file is `servers.signed.json`. Clients fetch it from the direct
+URL below. The same file is also an asset of the GitHub pre-release
 `registry-latest`. The source is [../registry/servers.json](../registry/servers.json).
 The public keys are in [../registry/public-keys.json](../registry/public-keys.json).
+
+## Where clients fetch the list
+
+```
+https://raw.githubusercontent.com/<owner>/<repo>/registry-data/servers.signed.json
+```
+
+For this repository that is
+`https://raw.githubusercontent.com/yubnrl1234-commits/Listen-hub-/registry-data/servers.signed.json`.
+
+The file is served directly, with no redirect. The downloader of an app refuses
+redirects, and the asset link of a GitHub release redirects, so clients use this
+URL. The `registry` workflow writes the file to the orphan branch `registry-data`
+after each signing. That branch holds only `servers.signed.json` and a short
+`README.md`; do not edit it by hand.
+
+Raw content can be cached for a few minutes. A fetch just after a publish may
+still return the previous list, with an older `seq`. The workflow tries the URL
+up to 5 times, 15 seconds apart, and verifies what it gets; a failure there is a
+warning only.
 
 ## Envelope
 
@@ -67,7 +88,8 @@ Each server entry:
 
 - Every `id` is unique.
 - Every normalised `address` is unique.
-- At most 2 active servers per `operator`.
+- At most 2 active `community` servers per `operator`. `official` servers have
+  no per-operator limit.
 - At most 200 servers.
 - A published file is under 256 KB.
 
@@ -134,7 +156,7 @@ room.
 5. On `main` the list is signed again and published as `registry-latest`.
 
 See [../registry/README.md](../registry/README.md) for the steps and the CI
-checks.
+checks, and [DONATE_A_SERVER.md](DONATE_A_SERVER.md) for a phone-first guide.
 
 ## Tools
 

@@ -1,3 +1,8 @@
 {
-  "keys": []
+  "keys": [
+    {
+      "keyId": "k1",
+      "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAJeEu6DXoYgSAytkhabJv0d/IGwOnUAB7/xWubivCP+cpKoc5IBD1QMxX9/w7xc9obRMHWCwC2wE5aZ2+rYajw=="
+    }
+  ]
 }

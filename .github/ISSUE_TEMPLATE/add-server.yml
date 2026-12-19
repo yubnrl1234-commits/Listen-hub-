@@ -1,0 +1,87 @@
+name: Add a server
+description: Ask the maintainers to add a community server to the signed list.
+title: "[Add a server] "
+labels:
+  - server-submission
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read [docs/DONATE_A_SERVER.md](https://github.com/yubnrl1234-commits/Listen-hub-/blob/main/docs/DONATE_A_SERVER.md) first.
+        It explains what a server does, how to run one and what you promise.
+  - type: input
+    id: address
+    attributes:
+      label: Server address
+      description: Your https address. No trailing slash, no IP address, no query.
+      placeholder: https://hub.example.com
+    validations:
+      required: true
+  - type: input
+    id: label
+    attributes:
+      label: Label
+      description: The name users see, 1 to 40 characters.
+      placeholder: Mumbai community hub
+    validations:
+      required: true
+  - type: input
+    id: region
+    attributes:
+      label: Region
+      description: A short word or code, 1 to 24 characters, such as global, eu or in.
+      placeholder: in
+    validations:
+      required: true
+  - type: input
+    id: operator
+    attributes:
+      label: Operator handle (your GitHub name)
+      description: Letters, digits and -, 1 to 39 characters.
+      placeholder: your-github-name
+    validations:
+      required: true
+  - type: dropdown
+    id: hub-type
+    attributes:
+      label: Hub type
+      options:
+        - Cloudflare Worker
+        - Node or Docker on a server
+        - other
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks you ran
+      options:
+        - label: I opened /healthz and it answered ok
+          required: true
+        - label: I ran the live check and every step passed
+          required: false
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version you deployed
+      description: Optional. For example v0.1.0, or the commit you deployed from.
+    validations:
+      required: false
+  - type: input
+    id: contact
+    attributes:
+      label: Contact
+      description: Optional. Another way to reach you, if you do not answer on GitHub.
+    validations:
+      required: false
+  - type: checkboxes
+    id: promises
+    attributes:
+      label: Agreement
+      options:
+        - label: I understand what the operator can see
+          required: true
+        - label: I will keep the server updated
+          required: true
+        - label: The maintainers may remove the server if it is unreachable or misbehaving
+          required: true
