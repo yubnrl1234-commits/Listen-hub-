@@ -24,6 +24,13 @@ URL. The `registry` workflow writes the file to the orphan branch `registry-data
 after each signing. That branch holds only `servers.signed.json` and a short
 `README.md`; do not edit it by hand.
 
+The workflow signs only on a push to `main` that touches `registry/`, on the
+weekly schedule, and on a manual run (`workflow_dispatch`). It never signs on a
+pull request, so a pull request run always skips the `sign and publish` job.
+Each run page states the event, the ref and whether the signing secret is set.
+To sign by hand, open Actions, pick the `registry` workflow, and choose
+"Run workflow" on the `main` branch.
+
 Raw content can be cached for a few minutes. A fetch just after a publish may
 still return the previous list, with an older `seq`. The workflow tries the URL
 up to 5 times, 15 seconds apart, and verifies what it gets; a failure there is a

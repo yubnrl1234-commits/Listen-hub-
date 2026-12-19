@@ -38,7 +38,8 @@ jobs:
 
   publish:
     name: sign and publish
-    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # Never on pull_request. A skipped or cancelled check job must not block it.
+    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -46,6 +47,29 @@ jobs:
       group: registry-data
       cancel-in-progress: false
     steps:
+      - name: Report the trigger and the signing secret state
+        env:
+          REGISTRY_SIGNING_KEY: ${{ secrets.REGISTRY_SIGNING_KEY }}
+        run: |
+          if [ -n "${REGISTRY_SIGNING_KEY}" ]; then
+            KEY_STATE="set"
+          else
+            KEY_STATE="not set"
+          fi
+          echo "Event: ${GITHUB_EVENT_NAME}"
+          echo "Ref: ${GITHUB_REF}"
+          echo "REGISTRY_SIGNING_KEY: ${KEY_STATE}"
+          {
+            echo "### Registry publish run"
+            echo ""
+            echo "- Event: \`${GITHUB_EVENT_NAME}\`"
+            echo "- Ref: \`${GITHUB_REF}\`"
+            echo "- REGISTRY_SIGNING_KEY: ${KEY_STATE}"
+            if [ "${KEY_STATE}" = "not set" ]; then
+              echo ""
+              echo "The secret is not set, so signing will be skipped and nothing will be published."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
