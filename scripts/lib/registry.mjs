@@ -267,13 +267,18 @@ export function payloadBytes(payload) {
   return Buffer.from(JSON.stringify(payload), "utf8");
 }
 
-/** Signs [bytes] with a PKCS8 DER key in standard base64 and returns the envelope. */
-export function signEnvelope(bytes, { privateKey, keyId }) {
-  const key = createPrivateKey({
+/** Parses a PKCS8 DER private key in standard base64, the format of REGISTRY_SIGNING_KEY. */
+export function parsePrivateKey(privateKey) {
+  return createPrivateKey({
     key: Buffer.from(privateKey, "base64"),
     format: "der",
     type: "pkcs8",
   });
+}
+
+/** Signs [bytes] with a PKCS8 DER key in standard base64 and returns the envelope. */
+export function signEnvelope(bytes, { privateKey, keyId }) {
+  const key = parsePrivateKey(privateKey);
   const signature = sign("sha256", bytes, { key, dsaEncoding: "der" });
   return { keyId, payload: toBase64Url(bytes), sig: toBase64Url(signature) };
 }

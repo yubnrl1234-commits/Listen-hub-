@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -21,6 +22,14 @@ const vectorPath = join(root, "docs/registry-test-vector.json");
 const keygenPath = join(root, "scripts/registry-keygen.mjs");
 const signPath = join(root, "scripts/registry-sign.mjs");
 const validatePath = join(root, "scripts/registry-validate.mjs");
+const pubkeyPath = join(root, "scripts/registry-pubkey.mjs");
+
+import {
+  compareWithKeys,
+  derivePublicKey,
+  fingerprintOf,
+  rewriteKeysDocument,
+} from "../scripts/registry-pubkey.mjs";
 
 const vector = JSON.parse(readFileSync(vectorPath, "utf8"));
 const publicKeys = vector.publicKeys;
@@ -307,6 +316,166 @@ describe("shared test vector", () => {
       }
     });
   }
+});
+
+describe("pubkey script", () => {
+  function makeKeyPair() {
+    const pair = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    return {
+      publicKey: pair.publicKey.export({ format: "der", type: "spki" }).toString("base64"),
+      privateKey: pair.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"),
+    };
+  }
+
+  function runPubkey(args: string[], env: Record<string, string | undefined> = {}) {
+    const base: Record<string, string | undefined> = { ...process.env };
+    delete base.REGISTRY_SIGNING_KEY;
+    delete base.REGISTRY_KEY_ID;
+    for (const [name, value] of Object.entries(env)) {
+      if (value === undefined) delete base[name];
+      else base[name] = value;
+    }
+    return spawnSync(process.execPath, [pubkeyPath, ...args], { cwd: root, encoding: "utf8", env: base });
+  }
+
+  function withKeysFile(keys: unknown[]): { dir: string; path: string } {
+    const dir = mkdtempSync(join(tmpdir(), "registry-pubkey-"));
+    const path = join(dir, "public-keys.json");
+    writeFileSync(path, JSON.stringify({ keys }, null, 2));
+    return { dir, path };
+  }
+
+  it("derives the public key and fingerprint of the same pair", () => {
+    const pair = makeKeyPair();
+    const derived = derivePublicKey(pair.privateKey);
+    expect(derived.publicKey).toBe(pair.publicKey);
+    expect(derived.fingerprint).toBe(fingerprintOf(pair.publicKey));
+  });
+
+  it("reports MATCH for the same key pair and exits 0", () => {
+    const pair = makeKeyPair();
+    const { dir, path } = withKeysFile([{ keyId: "k1", publicKey: pair.publicKey }]);
+    try {
+      const result = runPubkey(["--compare", path], { REGISTRY_SIGNING_KEY: pair.privateKey });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("Result: MATCH");
+      expect(result.stdout).toContain("Fingerprint: " + fingerprintOf(pair.publicKey));
+      expect(result.stdout).toContain("Public key: " + pair.publicKey);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports MISMATCH with both fingerprints and exits non-zero", () => {
+    const pair = makeKeyPair();
+    const other = makeKeyPair();
+    const { dir, path } = withKeysFile([{ keyId: "k1", publicKey: other.publicKey }]);
+    try {
+      const result = runPubkey(["--compare", path], { REGISTRY_SIGNING_KEY: pair.privateKey });
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toContain("Result: MISMATCH");
+      expect(result.stdout).toContain(fingerprintOf(pair.publicKey));
+      expect(result.stdout).toContain(fingerprintOf(other.publicKey));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reports MISSING for an unknown key id and exits non-zero", () => {
+    const pair = makeKeyPair();
+    const { dir, path } = withKeysFile([{ keyId: "k1", publicKey: pair.publicKey }]);
+    try {
+      const result = runPubkey(["--compare", path], {
+        REGISTRY_SIGNING_KEY: pair.privateKey,
+        REGISTRY_KEY_ID: "k2",
+      });
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toContain("Result: MISSING");
+      expect(result.stdout).toContain("k2");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("prints a valid JSON snippet that verification accepts", () => {
+    const pair = makeKeyPair();
+    const result = runPubkey(["--json"], { REGISTRY_SIGNING_KEY: pair.privateKey });
+    expect(result.status).toBe(0);
+    const line = result.stdout.split("\n").find((text: string) => text.startsWith('{"keyId":'));
+    expect(line).toBeTruthy();
+    const snippet = JSON.parse(line as string);
+    expect(snippet).toEqual({ keyId: "k1", publicKey: pair.publicKey });
+
+    const now = Date.parse("2026-12-02T00:00:00Z");
+    const payload = buildPayload({ servers: [entry()], now });
+    const envelope = signEnvelope(payloadBytes(payload), { privateKey: pair.privateKey, keyId: "k1" });
+    const verified = verifySignedRegistry({
+      text: JSON.stringify(envelope),
+      keys: { keys: [snippet] },
+      now,
+    });
+    expect(verified.ok).toBe(true);
+  });
+
+  it("exits non-zero with no key material for an unset or garbage variable", () => {
+    const garbage = "not-a-key-ABCDEF0123456789";
+    for (const env of [{}, { REGISTRY_SIGNING_KEY: garbage }]) {
+      const result = runPubkey(["--json"], env);
+      expect(result.status).not.toBe(0);
+      const output = result.stdout + result.stderr;
+      expect(output).toContain("REGISTRY_SIGNING_KEY");
+      expect(output).not.toContain(garbage);
+      expect(output).not.toContain("Public key:");
+      expect(output).not.toContain("PublicKey");
+    }
+  });
+
+  it("never prints any part of the private key on stdout or stderr", () => {
+    const pair = makeKeyPair();
+    const result = runPubkey(["--json"], { REGISTRY_SIGNING_KEY: pair.privateKey });
+    expect(result.status).toBe(0);
+    const output = result.stdout + result.stderr;
+    const windows = [0, 10, 20, 40, 60, Math.floor(pair.privateKey.length / 2), pair.privateKey.length - 12];
+    for (const start of windows) {
+      const window = pair.privateKey.slice(start, start + 12);
+      expect(window).toHaveLength(12);
+      expect(output, `window at ${start}`).not.toContain(window);
+    }
+  });
+
+  it("rewrites an empty keys list, replaces a wrong entry and keeps other key ids", () => {
+    const newKey = makeKeyPair();
+    const oldKey = makeKeyPair();
+    const other = makeKeyPair();
+
+    const empty = rewriteKeysDocument({ keys: [] }, "k1", newKey.publicKey);
+    expect(empty).toEqual({ keys: [{ keyId: "k1", publicKey: newKey.publicKey }] });
+
+    const replaced = rewriteKeysDocument(
+      { keys: [{ keyId: "k1", publicKey: oldKey.publicKey }, { keyId: "k2", publicKey: other.publicKey }] },
+      "k1",
+      newKey.publicKey,
+    );
+    expect(replaced.keys).toHaveLength(2);
+    expect(replaced.keys[0]).toEqual({ keyId: "k1", publicKey: newKey.publicKey });
+    expect(replaced.keys[1]).toEqual({ keyId: "k2", publicKey: other.publicKey });
+
+    const added = rewriteKeysDocument(
+      { keys: [{ keyId: "k1", publicKey: other.publicKey }] },
+      "k2",
+      newKey.publicKey,
+    );
+    expect(added.keys).toEqual([
+      { keyId: "k1", publicKey: other.publicKey },
+      { keyId: "k2", publicKey: newKey.publicKey },
+    ]);
+
+    const fromInvalid = rewriteKeysDocument([], "k1", newKey.publicKey);
+    expect(fromInvalid).toEqual({ keys: [{ keyId: "k1", publicKey: newKey.publicKey }] });
+
+    const compared = compareWithKeys(added, "k2", newKey.publicKey, fingerprintOf(newKey.publicKey));
+    expect(compared.result).toBe("MATCH");
+  });
 });
 
 describe("keygen script", () => {
