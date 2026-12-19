@@ -135,6 +135,47 @@ maintainer adds the new public key to the apps first, waits for a release, then
 signs with the new key, and only then removes the old key. A build with only the
 old key fails closed on a list signed with the new one, so the order matters.
 
+## Key pair check and repair
+
+The `sign and publish` job derives the public key from the secret
+`REGISTRY_SIGNING_KEY` with `scripts/registry-pubkey.mjs` and compares it with
+`registry/public-keys.json` before it signs anything. The public key is not
+secret. Only the private key is secret, and the job never prints it.
+
+The job summary shows one result line:
+
+- `MATCH`: the secret and `registry/public-keys.json` hold the same key pair.
+  Signing continues.
+- `MISMATCH`: they are different keys. The summary shows both fingerprints. The
+  job stops and nothing is signed or published.
+- `MISSING`: `registry/public-keys.json` has no entry for the key id. The job
+  stops and nothing is signed or published.
+
+The summary also shows the snippet of the key derived from the secret in a code
+block. The fingerprint is the first 12 hex characters of the SHA-256 of the
+public key DER.
+
+To fix a `MISMATCH` or `MISSING`, open Actions, pick the `registry` workflow on
+`main`, choose "Run workflow", and set `fix_public_key` to true. The job then:
+
+1. Rewrites `registry/public-keys.json`: it sets the entry for the key id to the
+   key derived from the secret and keeps other keys.
+2. Commits it as `github-actions[bot]` to the branch `registry-key-fix`, reset
+   from `main`, with the message
+   `Set public key for signing key <keyId> (fingerprint <fp>)`.
+3. Prints the compare link
+   `https://github.com/<owner>/<repo>/compare/main...registry-key-fix?expand=1`
+   in the job summary and stops.
+
+Open the pull request from that link and merge it. After the merge, run the
+workflow again, or wait for the next push or weekly run. With `fix_public_key`
+set to true on a `MATCH`, the workflow only prints `MATCH` and signs as usual.
+A workflow run on a pull request never signs, never repairs and never pushes.
+
+If the key pair is `MATCH` but `registry-verify.mjs` still fails, the file was
+signed with the matching key but did not verify. That points to a corrupted file
+or a changed signing script.
+
 ## Trust tiers
 
 - `official`: run by the maintainer.
@@ -170,6 +211,7 @@ checks, and [DONATE_A_SERVER.md](DONATE_A_SERVER.md) for a phone-first guide.
 | Script | Job |
 |---|---|
 | `scripts/registry-keygen.mjs` | makes a P-256 key pair and prints it; writes nothing |
+| `scripts/registry-pubkey.mjs` | derives the public key from `REGISTRY_SIGNING_KEY`, prints its fingerprint, and compares or repairs `public-keys.json` |
 | `scripts/registry-validate.mjs` | checks every rule, and probes changed servers with `--probe` |
 | `scripts/registry-sign.mjs` | signs `registry/servers.json` into `registry/dist/servers.signed.json` |
 | `scripts/registry-verify.mjs` | the client verification, on one file |

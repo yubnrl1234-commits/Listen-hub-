@@ -81,15 +81,22 @@ probes it again.
    file. The test vector in `docs/registry-test-vector.json` is a public test key
    and must never be used here.
 
-2. Add the public key to `public-keys.json` and open a pull request:
+2. Save only the private key as the repository secret `REGISTRY_SIGNING_KEY`
+   (Settings, Secrets and variables, Actions). Optionally set the repository
+   variable `REGISTRY_KEY_ID`; the default is `k1`. Never share the private key:
+   do not commit it and do not paste it into a pull request, an issue or a chat.
+
+3. Run the `registry` workflow once by hand on `main` with `fix_public_key`
+   set to true. The workflow derives the public key from the secret and writes
+   the matching entry to `registry/public-keys.json` on the branch
+   `registry-key-fix`:
 
    ```json
    { "keys": [{ "keyId": "k1", "publicKey": "<SPKI DER base64>" }] }
    ```
 
-3. Save the private key as the repository secret `REGISTRY_SIGNING_KEY`
-   (Settings, Secrets and variables, Actions). Optionally set the repository
-   variable `REGISTRY_KEY_ID`; the default is `k1`.
+   Open the pull request from the compare link in the job summary and merge it.
+   The public key is not secret; only the private key is.
 
 4. After that, the `registry` workflow signs on every push to `main` that
    touches `registry/`, every Monday at 03:00 UTC, and on a manual run. It
@@ -108,6 +115,41 @@ probes it again.
 
 The signed file is `registry/dist/servers.signed.json`. The folder is not
 committed; the published copy is the release asset.
+
+## Key pair check and repair
+
+Before signing, the workflow runs `scripts/registry-pubkey.mjs --compare`
+against `registry/public-keys.json` with the secret `REGISTRY_SIGNING_KEY`. It
+never prints the private key. The job summary shows:
+
+- `MATCH`: the secret and `public-keys.json` hold the same key pair. Signing
+  continues.
+- `MISMATCH`: they are different keys. The summary shows both fingerprints. The
+  job stops before signing.
+- `MISSING`: `public-keys.json` has no entry for the key id. The job stops
+  before signing.
+
+The summary also shows the snippet of the derived key in a code block. To fix
+`MISMATCH` or `MISSING`, run the workflow by hand with `fix_public_key` set to
+true. It rewrites `registry/public-keys.json` on the branch `registry-key-fix`
+(reset from `main`), commits as `github-actions[bot]` with the message
+`Set public key for signing key <keyId> (fingerprint <fp>)`, prints the compare
+link `https://github.com/<owner>/<repo>/compare/main...registry-key-fix?expand=1`
+in the summary, and stops. Open the pull request from that link and merge it,
+then run the workflow again. The public key is not secret; never share the
+private key.
+
+The same check runs by hand:
+
+```sh
+REGISTRY_SIGNING_KEY=... node scripts/registry-pubkey.mjs --compare registry/public-keys.json --json
+```
+
+Exit code 0 means `MATCH` only. `--json` prints the snippet
+`{"keyId":"k1","publicKey":"..."}`. If the pair is `MATCH` and
+`registry-verify.mjs` still fails, the file was signed with the matching key but
+failed verification, which points to a corrupted file or a changed signing
+script.
 
 ## Rotate the key
 
