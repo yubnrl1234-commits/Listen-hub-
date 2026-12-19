@@ -179,22 +179,43 @@ describe("list rules", () => {
     ).toContain("duplicate-address");
   });
 
-  it("allows two active servers per operator and rejects the third", () => {
+  it("allows three active official servers by one operator", () => {
+    const list = [
+      entry({ id: "hub-a", address: "https://a.example.test", tier: "official" }),
+      entry({ id: "hub-b", address: "https://b.example.test", tier: "official" }),
+      entry({ id: "hub-c", address: "https://c.example.test", tier: "official" }),
+    ];
+    expect(rulesOf(list)).toEqual([]);
+  });
+
+  it("allows two active community servers and rejects the third", () => {
     const two = [
-      entry({ id: "hub-a", address: "https://a.example.test" }),
-      entry({ id: "hub-b", address: "https://b.example.test" }),
+      entry({ id: "hub-a", address: "https://a.example.test", tier: "community" }),
+      entry({ id: "hub-b", address: "https://b.example.test", tier: "community" }),
     ];
     expect(rulesOf(two)).toEqual([]);
     expect(
-      rulesOf([...two, entry({ id: "hub-c", address: "https://c.example.test" })]),
+      rulesOf([...two, entry({ id: "hub-c", address: "https://c.example.test", tier: "community" })]),
     ).toContain("operator-active-limit");
   });
 
-  it("does not count inactive servers against the operator limit", () => {
+  it("allows two active community servers plus any number of official servers", () => {
     const list = [
-      entry({ id: "hub-a", address: "https://a.example.test" }),
-      entry({ id: "hub-b", address: "https://b.example.test" }),
-      entry({ id: "hub-c", address: "https://c.example.test", status: "inactive" }),
+      entry({ id: "hub-a", address: "https://a.example.test", tier: "community" }),
+      entry({ id: "hub-b", address: "https://b.example.test", tier: "community" }),
+      entry({ id: "hub-c", address: "https://c.example.test", tier: "official" }),
+      entry({ id: "hub-d", address: "https://d.example.test", tier: "official" }),
+      entry({ id: "hub-e", address: "https://e.example.test", tier: "official" }),
+      entry({ id: "hub-f", address: "https://f.example.test", tier: "official" }),
+    ];
+    expect(rulesOf(list)).toEqual([]);
+  });
+
+  it("does not count inactive community servers against the operator limit", () => {
+    const list = [
+      entry({ id: "hub-a", address: "https://a.example.test", tier: "community" }),
+      entry({ id: "hub-b", address: "https://b.example.test", tier: "community" }),
+      entry({ id: "hub-c", address: "https://c.example.test", tier: "community", status: "inactive" }),
     ];
     expect(rulesOf(list)).toEqual([]);
   });
