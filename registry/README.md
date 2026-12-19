@@ -98,6 +98,8 @@ probes it again.
    It also publishes the same file to the orphan branch `registry-data`, so
    clients can fetch it at a direct URL that does not redirect:
    `https://raw.githubusercontent.com/<owner>/<repo>/registry-data/servers.signed.json`.
+   It never runs on a pull request, so a pull request run skips the
+   `sign and publish` job. To sign by hand, choose "Run workflow" on `main`.
    See [../docs/REGISTRY.md](../docs/REGISTRY.md), section "Where clients fetch
    the list".
 
