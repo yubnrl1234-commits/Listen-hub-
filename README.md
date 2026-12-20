@@ -46,7 +46,9 @@ The hub can relay end-to-end encrypted chat. A client sends `enc`, a 12-byte
 nonce and opaque ciphertext; the hub checks the encoding and the size and sends
 the frame to the room. It never holds a key and never sees plaintext, and it
 stores neither. The frame, the validation order and the client guidance are in
-[docs/PROTOCOL.md](docs/PROTOCOL.md) section 13.
+[docs/PROTOCOL.md](docs/PROTOCOL.md) section 13. Key sharing for members who
+join with only the room code is described in
+[docs/KEY_SHARING.md](docs/KEY_SHARING.md).
 
 ## Server registry
 
