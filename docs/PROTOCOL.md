@@ -604,7 +604,9 @@ padding>`, which browsers do not send. The cipher is AES-256-GCM with a fresh
 random 12-byte nonce per message. The plaintext is the trimmed UTF-8 message.
 The associated data is the UTF-8 string `"lh1|" + party code + "|" + sender
 member id`. `ct` is the ciphertext followed by the 16-byte tag. A client must
-drop a message whose nonce it has already seen in the session.
+drop a message whose nonce it has already seen in the session. Key sharing for
+members who join with only the room code is described in
+[docs/KEY_SHARING.md](KEY_SHARING.md).
 
 ### What the server can still see
 

@@ -1,0 +1,126 @@
+{
+  "description": "Fixed answers for docs/KEY_SHARING.md. All binary values are unpadded base64url unless a field name ends in PrivateKey, which is hex. Room keys, nonces and private keys here are test values only.",
+  "partyCode": "ABC123",
+  "members": {
+    "host": {
+      "memberId": "m_host01",
+      "privateKey": "582331656be8bcecce99cedbcb0651c5e5ba5e5605de5a29a6192b8a80a6f9a3",
+      "publicKey": "BATFEPkpH9FbdWcfoFGmHfw2YauaB-B8P6yc_ZsW6lzJEKkGNHj9c6xkGVdRrPli7DozCxTZ2iV-QEIclq3y0Do"
+    },
+    "alice": {
+      "memberId": "m_alice01",
+      "privateKey": "5b1e88d72cb131ec53d698fc39f54db8e246d710f1e21568558f103843bbcb9e",
+      "publicKey": "BObvXbjTcuoeQM9XCoGjRYZEqme1-0RiA91oJTRBybBGMbEdlonH7Vf5ejKgeLY_N6OchCRz-qOnUwkyNRl81BQ"
+    },
+    "bob": {
+      "memberId": "m_bob01",
+      "privateKey": "42747fbaa08d7b0477d91ab7a64945147b9dee490631a61a26d2344465bc312a",
+      "publicKey": "BOd7_KDWzIg-lstYGvSdrYtwZ9RlB-SQPLJXj2W-W58zlxObcoz1NY1BYEh4MQkQjRcUrmkGAeXh0xBiNy2n_oc"
+    },
+    "carol": {
+      "memberId": "m_carol01",
+      "privateKey": "115e8a38b541e93c3e6fcc70a9719bc80233828fdab5319083a98f8c7fa3f6fe",
+      "publicKey": "BFkzesMK2AchsuCG5pqgMOxikKhkAXCKitPvuv7Q-DTM0dZ15j_UTkNGVGw6cbT8WgpfaFplPaxgtd4y6sXMn7o"
+    },
+    "dave": {
+      "memberId": "m_dave01",
+      "privateKey": "a8136c3d740980e8561eef2cfccedab618373e6d71730ce411b2b7b534242545",
+      "publicKey": "BPkUNvyZT1IU1S1aoHQMZ4IVqLu5p33umMOSPzW9DEJIvVhjJBHGrclfuomrE-ygQNgSHZNSbaciIS2Rf005KxU"
+    }
+  },
+  "roomKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "safety": {
+    "keyVersion": 1,
+    "expectedDigits": 509470,
+    "expectedCode": "509 470"
+  },
+  "helloWithProof": {
+    "memberId": "m_host01",
+    "privateKey": "582331656be8bcecce99cedbcb0651c5e5ba5e5605de5a29a6192b8a80a6f9a3",
+    "publicKey": "BATFEPkpH9FbdWcfoFGmHfw2YauaB-B8P6yc_ZsW6lzJEKkGNHj9c6xkGVdRrPli7DozCxTZ2iV-QEIclq3y0Do",
+    "keyVersion": 1,
+    "expectedProof": "FepZTmSQ7x26v-7Pr4xjwKHkVB32hYg6DwotByCoryw",
+    "expectedMessage": "AQEEBMUQ-Skf0Vt1Zx-gUaYd_DZhq5oH4Hw_rJz9mxbqXMkQqQY0eP1zrGQZV1Gs-WLsOjMLFNnaJX5AQhyWrfLQOgEV6llOZJDvHbq_7s-vjGPAoeRUHfaFiDoPCi0HIKivLA"
+  },
+  "helloWithoutProof": {
+    "memberId": "m_alice01",
+    "privateKey": "5b1e88d72cb131ec53d698fc39f54db8e246d710f1e21568558f103843bbcb9e",
+    "publicKey": "BObvXbjTcuoeQM9XCoGjRYZEqme1-0RiA91oJTRBybBGMbEdlonH7Vf5ejKgeLY_N6OchCRz-qOnUwkyNRl81BQ",
+    "expectedMessage": "AQEE5u9duNNy6h5Az1cKgaNFhkSqZ7X7RGID3WglNEHJsEYxsR2WicftV_l6MqB4tj83o5yEJHP6o6dTCTI1GXzUFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "expectedZeroProofMessage": "AQEEBMUQ-Skf0Vt1Zx-gUaYd_DZhq5oH4Hw_rJz9mxbqXMkQqQY0eP1zrGQZV1Gs-WLsOjMLFNnaJX5AQhyWrfLQOgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  "keyFrame": {
+    "keyVersion": 2,
+    "roomKey": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "distributorMemberId": "m_host01",
+    "ephemeralPrivateKey": "744e802ac8f06023afd75f4a0ab768902aa0ee4e04b3a225cfb4d3dd9e4ad767",
+    "ephemeralPublicKey": "BI-DMWR0ZOOnC0Xtr0mGwYgb7xpfOxYFEOzjdVmVCkBrlaDFumJGk0S4lJlc_QACVMawcnrv79awjPmJU1Vfjc4",
+    "entries": [
+      {
+        "recipientMemberId": "m_alice01",
+        "recipientPublicKey": "BObvXbjTcuoeQM9XCoGjRYZEqme1-0RiA91oJTRBybBGMbEdlonH7Vf5ejKgeLY_N6OchCRz-qOnUwkyNRl81BQ",
+        "recipientPrivateKey": "5b1e88d72cb131ec53d698fc39f54db8e246d710f1e21568558f103843bbcb9e",
+        "nonce": "oKGio6Slpqeoqaqr",
+        "expectedWrapped": "kGsMcRms8eJnoi-BVxVKekJrTQv3Z5oY4_217G6p_Cjn-uBfbRLnyeF5wIv4jIk1"
+      },
+      {
+        "recipientMemberId": "m_bob01",
+        "recipientPublicKey": "BOd7_KDWzIg-lstYGvSdrYtwZ9RlB-SQPLJXj2W-W58zlxObcoz1NY1BYEh4MQkQjRcUrmkGAeXh0xBiNy2n_oc",
+        "recipientPrivateKey": "42747fbaa08d7b0477d91ab7a64945147b9dee490631a61a26d2344465bc312a",
+        "nonce": "sLGys7S1tre4ubq7",
+        "expectedWrapped": "0zvj04ph3bXJAhOA_S91vLBPJJI-rQORv_IyAaCNMUNptu5CKW62yvnIhmBXcGwx"
+      },
+      {
+        "recipientMemberId": "m_carol01",
+        "recipientPublicKey": "BFkzesMK2AchsuCG5pqgMOxikKhkAXCKitPvuv7Q-DTM0dZ15j_UTkNGVGw6cbT8WgpfaFplPaxgtd4y6sXMn7o",
+        "recipientPrivateKey": "115e8a38b541e93c3e6fcc70a9719bc80233828fdab5319083a98f8c7fa3f6fe",
+        "nonce": "wMHCw8TFxsfIycrL",
+        "expectedWrapped": "ZhR4Edx-HVqXyipftLM5yaNpasFY6VeX-SrWQnIWc-yTB0sBNPzjm_zRjs7MaMyc"
+      }
+    ],
+    "expectedMessage": "AQICBI-DMWR0ZOOnC0Xtr0mGwYgb7xpfOxYFEOzjdVmVCkBrlaDFumJGk0S4lJlc_QACVMawcnrv79awjPmJU1Vfjc4DCW1fYWxpY2UwMaChoqOkpaanqKmqq5BrDHEZrPHiZ6IvgVcVSnpCa00L92eaGOP9texuqfwo5_rgX20S58nhecCL-IyJNQdtX2JvYjAxsLGys7S1tre4ubq70zvj04ph3bXJAhOA_S91vLBPJJI-rQORv_IyAaCNMUNptu5CKW62yvnIhmBXcGwxCW1fY2Fyb2wwMcDBwsPExcbHyMnKy2YUeBHcfh1al8oqX7SzOcmjaWrBWOlXl_kq1kJyFnPskwdLATT845v80Y7OzGjMnA",
+    "unwrap": {
+      "entryIndex": 1,
+      "recipientMemberId": "m_bob01",
+      "recipientPrivateKey": "42747fbaa08d7b0477d91ab7a64945147b9dee490631a61a26d2344465bc312a",
+      "distributorPublicKey": "BI-DMWR0ZOOnC0Xtr0mGwYgb7xpfOxYFEOzjdVmVCkBrlaDFumJGk0S4lJlc_QACVMawcnrv79awjPmJU1Vfjc4",
+      "expectedRoomKey": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8"
+    }
+  },
+  "negative": {
+    "tamperedEntry": {
+      "entryIndex": 1,
+      "recipientMemberId": "m_bob01",
+      "recipientPrivateKey": "42747fbaa08d7b0477d91ab7a64945147b9dee490631a61a26d2344465bc312a",
+      "tamperedWrapped": "0jvj04ph3bXJAhOA_S91vLBPJJI-rQORv_IyAaCNMUNptu5CKW62yvnIhmBXcGwx",
+      "expectedRoomKey": null
+    },
+    "wrongRecipient": {
+      "entryIndex": 0,
+      "recipientMemberId": "m_bob01",
+      "recipientPrivateKey": "42747fbaa08d7b0477d91ab7a64945147b9dee490631a61a26d2344465bc312a",
+      "expectedRoomKey": null
+    },
+    "wrongPartyCode": {
+      "partyCode": "XYZ789",
+      "entryIndex": 1,
+      "recipientMemberId": "m_bob01",
+      "recipientPrivateKey": "42747fbaa08d7b0477d91ab7a64945147b9dee490631a61a26d2344465bc312a",
+      "expectedRoomKey": null
+    },
+    "versionDowngrade": {
+      "currentVersion": 3,
+      "incomingVersion": 2,
+      "accepted": false
+    },
+    "badProof": {
+      "memberId": "m_host01",
+      "privateKey": "582331656be8bcecce99cedbcb0651c5e5ba5e5605de5a29a6192b8a80a6f9a3",
+      "publicKey": "BATFEPkpH9FbdWcfoFGmHfw2YauaB-B8P6yc_ZsW6lzJEKkGNHj9c6xkGVdRrPli7DozCxTZ2iV-QEIclq3y0Do",
+      "keyVersion": 1,
+      "tamperedProof": "FOpZTmSQ7x26v-7Pr4xjwKHkVB32hYg6DwotByCoryw",
+      "wrongRoomKey": "AQECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "expectedVerified": false
+    }
+  }
+}
