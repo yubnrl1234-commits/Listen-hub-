@@ -118,16 +118,23 @@ committed; the published copy is the release asset.
 
 ## Key pair check and repair
 
-Before signing, the workflow runs `scripts/registry-pubkey.mjs --compare`
-against `registry/public-keys.json` with the secret `REGISTRY_SIGNING_KEY`. It
-never prints the private key. The job summary shows:
+Before signing, the workflow runs `scripts/registry-keycheck.sh`, which calls
+`scripts/registry-pubkey.mjs --compare` against `registry/public-keys.json`
+with the secret `REGISTRY_SIGNING_KEY`. It never prints the private key. The
+job summary shows:
 
-- `MATCH`: the secret and `public-keys.json` hold the same key pair. Signing
-  continues.
-- `MISMATCH`: they are different keys. The summary shows both fingerprints. The
-  job stops before signing.
-- `MISSING`: `public-keys.json` has no entry for the key id. The job stops
-  before signing.
+- `MATCH`: the secret and `public-keys.json` hold the same key pair. The step
+  exits 0 and signing continues.
+- `MISMATCH`: they are different keys. The summary shows both fingerprints.
+- `MISSING`: `public-keys.json` has no entry for the key id.
+
+For `MISMATCH` and `MISSING`, the script always writes the summary and the step
+outputs (`result`, `key_id`, `fingerprint`) first. Then it exits 1 with an error
+that names the case and says how to repair it, unless `fix_public_key` is true,
+in which case it exits 0 so the repair step can run. Nothing is signed or
+published in either case. An empty secret exits 0 with a notice and skips
+signing. A secret that is not a valid private key, or a keys file that cannot
+be read as JSON, exits 1 with the specific reason.
 
 The summary also shows the snippet of the derived key in a code block. To fix
 `MISMATCH` or `MISSING`, run the workflow by hand with `fix_public_key` set to
@@ -135,9 +142,9 @@ true. It rewrites `registry/public-keys.json` on the branch `registry-key-fix`
 (reset from `main`), commits as `github-actions[bot]` with the message
 `Set public key for signing key <keyId> (fingerprint <fp>)`, prints the compare
 link `https://github.com/<owner>/<repo>/compare/main...registry-key-fix?expand=1`
-in the summary, and stops. Open the pull request from that link and merge it,
-then run the workflow again. The public key is not secret; never share the
-private key.
+in the summary, and stops without signing or publishing. Open the pull request
+from that link and merge it, then run the workflow again. The public key is not
+secret; never share the private key.
 
 The same check runs by hand:
 

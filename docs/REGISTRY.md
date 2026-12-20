@@ -142,14 +142,31 @@ The `sign and publish` job derives the public key from the secret
 `registry/public-keys.json` before it signs anything. The public key is not
 secret. Only the private key is secret, and the job never prints it.
 
+The step runs the shell script `scripts/registry-keycheck.sh`. It calls
+`scripts/registry-pubkey.mjs --compare` with errexit off, so a non-zero exit
+from the compare script does not stop the step before the summary and the step
+outputs are written.
+
 The job summary shows one result line:
 
 - `MATCH`: the secret and `registry/public-keys.json` hold the same key pair.
-  Signing continues.
-- `MISMATCH`: they are different keys. The summary shows both fingerprints. The
-  job stops and nothing is signed or published.
-- `MISSING`: `registry/public-keys.json` has no entry for the key id. The job
-  stops and nothing is signed or published.
+  The step exits 0 and signing continues.
+- `MISMATCH`: they are different keys. The summary shows both fingerprints.
+- `MISSING`: `registry/public-keys.json` has no entry for the key id.
+
+For `MISMATCH` and `MISSING`, the script always writes the summary and the step
+outputs (`result`, `key_id`, `fingerprint`) first. Then:
+
+- With `fix_public_key` not set to true, it exits 1 with an error that names the
+  case (`MISMATCH` or `MISSING`) and says how to repair it. Nothing is signed or
+  published.
+- With `fix_public_key` set to true, it exits 0 so the repair step can run. The
+  job then stops after the repair without signing or publishing.
+- `NOTSET`: `REGISTRY_SIGNING_KEY` is empty. The step exits 0 with a notice and
+  signing is skipped.
+- A secret that is not a valid private key, or a `registry/public-keys.json`
+  that cannot be read as JSON: the script prints the compare output, an error
+  with the specific reason, and exits 1.
 
 The summary also shows the snippet of the key derived from the secret in a code
 block. The fingerprint is the first 12 hex characters of the SHA-256 of the
@@ -165,11 +182,12 @@ To fix a `MISMATCH` or `MISSING`, open Actions, pick the `registry` workflow on
    `Set public key for signing key <keyId> (fingerprint <fp>)`.
 3. Prints the compare link
    `https://github.com/<owner>/<repo>/compare/main...registry-key-fix?expand=1`
-   in the job summary and stops.
+   in the job summary and stops without signing or publishing.
 
 Open the pull request from that link and merge it. After the merge, run the
 workflow again, or wait for the next push or weekly run. With `fix_public_key`
-set to true on a `MATCH`, the workflow only prints `MATCH` and signs as usual.
+set to true on a `MATCH`, the step exits 0 with `result=MATCH` and the workflow
+signs as usual.
 A workflow run on a pull request never signs, never repairs and never pushes.
 
 If the key pair is `MATCH` but `registry-verify.mjs` still fails, the file was
@@ -212,6 +230,7 @@ checks, and [DONATE_A_SERVER.md](DONATE_A_SERVER.md) for a phone-first guide.
 |---|---|
 | `scripts/registry-keygen.mjs` | makes a P-256 key pair and prints it; writes nothing |
 | `scripts/registry-pubkey.mjs` | derives the public key from `REGISTRY_SIGNING_KEY`, prints its fingerprint, and compares or repairs `public-keys.json` |
+| `scripts/registry-keycheck.sh` | the workflow key check: writes the summary and step outputs, and sets the exit code and error message |
 | `scripts/registry-validate.mjs` | checks every rule, and probes changed servers with `--probe` |
 | `scripts/registry-sign.mjs` | signs `registry/servers.json` into `registry/dist/servers.signed.json` |
 | `scripts/registry-verify.mjs` | the client verification, on one file |
