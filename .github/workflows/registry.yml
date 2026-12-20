@@ -5,9 +5,11 @@ on:
     paths:
       - "registry/**"
       - "scripts/registry-*.mjs"
+      - "scripts/registry-keycheck.sh"
       - "scripts/lib/registry.mjs"
       - "docs/REGISTRY.md"
       - "test/registry.test.ts"
+      - "test/registry-keycheck.test.ts"
   push:
     branches: ["main"]
     paths:
@@ -89,63 +91,8 @@ jobs:
         env:
           REGISTRY_SIGNING_KEY: ${{ secrets.REGISTRY_SIGNING_KEY }}
           REGISTRY_KEY_ID: ${{ vars.REGISTRY_KEY_ID }}
-        run: |
-          set -uo pipefail
-          if [ -z "${REGISTRY_SIGNING_KEY}" ]; then
-            echo "result=NOTSET" >> "$GITHUB_OUTPUT"
-            {
-              echo "### Signing key pair check"
-              echo ""
-              echo "- Result: **NOTSET**"
-              echo ""
-              echo "REGISTRY_SIGNING_KEY is not set, so the key pair was not checked and the list was not signed."
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "::notice title=Registry key check::REGISTRY_SIGNING_KEY is not set, so the list was not signed."
-            exit 0
-          fi
-          OUT=$(node scripts/registry-pubkey.mjs --compare registry/public-keys.json --json 2>&1)
-          RESULT_LINE=$(printf '%s\n' "$OUT" | sed -n 's/^Result: //p' | head -n 1)
-          RESULT=$(printf '%s\n' "$RESULT_LINE" | awk '{print $1}')
-          if [ -z "${RESULT}" ]; then
-            printf '%s\n' "$OUT"
-            if printf '%s\n' "$OUT" | grep -q '^ERROR keys-file:'; then
-              echo "::error title=Registry key check::registry/public-keys.json could not be read as JSON."
-            else
-              echo "::error title=Registry key check::REGISTRY_SIGNING_KEY is set but could not be read as a PKCS8 DER base64 private key. Replace the secret with the private key printed by scripts/registry-keygen.mjs."
-            fi
-            exit 1
-          fi
-          KEY_ID=$(printf '%s\n' "$OUT" | sed -n 's/^Key id: //p' | head -n 1)
-          FP=$(printf '%s\n' "$OUT" | sed -n 's/^Fingerprint: //p' | head -n 1)
-          SNIPPET=$(printf '%s\n' "$OUT" | sed -n '/^{"keyId":/p' | head -n 1)
-          REGISTRY_FP=$(printf '%s\n' "$RESULT_LINE" | sed -n 's|.*registry/public-keys\.json ||p')
-          {
-            echo "### Signing key pair check"
-            echo ""
-            echo "- Result: **${RESULT}**"
-            echo "- Key id: \`${KEY_ID}\`"
-            echo "- Fingerprint of the key derived from the secret: \`${FP}\`"
-            if [ "${RESULT}" = "MISMATCH" ]; then
-              echo "- Fingerprint in registry/public-keys.json: \`${REGISTRY_FP}\`"
-            fi
-            echo ""
-            echo "Public key derived from the signing secret:"
-            echo ""
-            echo '```json'
-            echo "${SNIPPET}"
-            echo '```'
-            if [ "${RESULT}" = "MISMATCH" ] || [ "${RESULT}" = "MISSING" ]; then
-              echo ""
-              echo "The signing secret and registry/public-keys.json are different keys. Run this workflow by hand with fix_public_key=true to write the matching public key to the registry-key-fix branch, then merge that pull request."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-          {
-            echo "result=${RESULT}"
-            echo "key_id=${KEY_ID}"
-            echo "fingerprint=${FP}"
-          } >> "$GITHUB_OUTPUT"
-          printf '%s\n' "$OUT" | grep -v '^Result: '
-          echo "Key comparison: ${RESULT_LINE}"
+          FIX_PUBLIC_KEY: ${{ inputs.fix_public_key == true && 'true' || 'false' }}
+        run: bash scripts/registry-keycheck.sh
       - name: Repair the public key on the registry-key-fix branch
         if: ${{ (steps.keycheck.outputs.result == 'MISMATCH' || steps.keycheck.outputs.result == 'MISSING') && inputs.fix_public_key == true }}
         env:
@@ -173,11 +120,6 @@ jobs:
             echo "Open the pull request and merge it before publishing: ${COMPARE_URL}"
           } >> "$GITHUB_STEP_SUMMARY"
           echo "::notice title=Registry key repair::registry/public-keys.json was set to the key derived from the secret on the registry-key-fix branch. Merge the pull request before publishing: ${COMPARE_URL}"
-      - name: Stop on a key mismatch
-        if: ${{ (steps.keycheck.outputs.result == 'MISMATCH' || steps.keycheck.outputs.result == 'MISSING') && inputs.fix_public_key != true }}
-        run: |
-          echo "::error title=Registry key check::the signing secret and registry/public-keys.json are different keys. Nothing was signed or published. Re-run the workflow by hand with fix_public_key=true to make the registry-key-fix branch, then merge its pull request."
-          exit 1
       - name: Sign, verify and publish
         if: ${{ steps.keycheck.outputs.result == 'MATCH' || steps.keycheck.outputs.result == 'NOTSET' }}
         env:
@@ -220,7 +162,15 @@ jobs:
             echo "::notice title=Registry publish::No signed list was made, so ${BRANCH} was not updated."
             exit 0
           fi
-          SEQ=$(node -e 'const fs=require("fs");const e=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));process.stdout.write(String(JSON.parse(Buffer.from(e.payload,"base64url").toString("utf8")).seq))' "$FILE")
+          set +e
+          SEQ=$(node -e 'const fs=require("fs");const e=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));process.stdout.write(String(JSON.parse(Buffer.from(e.payload,"base64url").toString("utf8")).seq))' "$FILE" 2>&1)
+          SEQ_STATUS=$?
+          set -e
+          if [ "${SEQ_STATUS}" -ne 0 ] || [ -z "${SEQ}" ]; then
+            printf '%s\n' "${SEQ}"
+            echo "::error title=Registry publish::could not read the sequence number from ${FILE} with exit code ${SEQ_STATUS}."
+            exit 1
+          fi
           WT="${RUNNER_TEMP}/registry-data"
           rm -rf "$WT"
           git worktree prune
