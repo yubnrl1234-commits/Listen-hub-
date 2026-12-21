@@ -12,7 +12,7 @@
     {
       "id": "cloudflare-b",
       "label": "Cloudflare B (official)",
-      "address": "https://REPLACE-ME-CF-B",
+      "address": "https://listen-hub.tejaswork224.workers.dev/",
       "region": "global",
       "tier": "official",
       "status": "active",
@@ -21,7 +21,7 @@
     {
       "id": "render-eu",
       "label": "Render (official)",
-      "address": "https://REPLACE-ME-RENDER",
+      "address": "https://bitchord-u0ra.onrender.com",
       "region": "global",
       "tier": "official",
       "status": "active",
