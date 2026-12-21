@@ -606,7 +606,9 @@ The associated data is the UTF-8 string `"lh1|" + party code + "|" + sender
 member id`. `ct` is the ciphertext followed by the 16-byte tag. A client must
 drop a message whose nonce it has already seen in the session. Key sharing for
 members who join with only the room code is described in
-[docs/KEY_SHARING.md](KEY_SHARING.md).
+[docs/KEY_SHARING.md](KEY_SHARING.md); it needs `chat_e2ee_max_bytes` of at
+least 256 on the server, and below that the client falls back to the invite
+link.
 
 ### What the server can still see
 
