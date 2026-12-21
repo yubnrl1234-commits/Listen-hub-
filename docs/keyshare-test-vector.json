@@ -1,5 +1,5 @@
 {
-  "description": "Fixed answers for docs/KEY_SHARING.md. All binary values are unpadded base64url unless a field name ends in PrivateKey, which is hex. Room keys, nonces and private keys here are test values only.",
+  "description": "Fixed answers for docs/KEY_SHARING.md. All binary values are unpadded base64url unless a field name ends in PrivateKey, which is hex. Room keys, nonces and private keys here are test values only. HELLO with key version 0 and a non-zero proof means the sender holds a key but does not know its version (invite link joiner).",
   "partyCode": "ABC123",
   "members": {
     "host": {
@@ -48,6 +48,70 @@
     "publicKey": "BObvXbjTcuoeQM9XCoGjRYZEqme1-0RiA91oJTRBybBGMbEdlonH7Vf5ejKgeLY_N6OchCRz-qOnUwkyNRl81BQ",
     "expectedMessage": "AQEE5u9duNNy6h5Az1cKgaNFhkSqZ7X7RGID3WglNEHJsEYxsR2WicftV_l6MqB4tj83o5yEJHP6o6dTCTI1GXzUFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
     "expectedZeroProofMessage": "AQEEBMUQ-Skf0Vt1Zx-gUaYd_DZhq5oH4Hw_rJz9mxbqXMkQqQY0eP1zrGQZV1Gs-WLsOjMLFNnaJX5AQhyWrfLQOgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+  },
+  "helloWithUnknownVersion": {
+    "memberId": "m_alice01",
+    "privateKey": "5b1e88d72cb131ec53d698fc39f54db8e246d710f1e21568558f103843bbcb9e",
+    "publicKey": "BObvXbjTcuoeQM9XCoGjRYZEqme1-0RiA91oJTRBybBGMbEdlonH7Vf5ejKgeLY_N6OchCRz-qOnUwkyNRl81BQ",
+    "keyVersion": 0,
+    "expectedProof": "KvhO0PXEWgoB_KZl00ikXyZZdkNLZM2uvWVUB0-f1ag",
+    "expectedMessage": "AQEE5u9duNNy6h5Az1cKgaNFhkSqZ7X7RGID3WglNEHJsEYxsR2WicftV_l6MqB4tj83o5yEJHP6o6dTCTI1GXzUFAAq-E7Q9cRaCgH8pmXTSKRfJll2Q0tkza69ZVQHT5_VqA"
+  },
+  "refuse": {
+    "privateRoom": { "reason": 1, "expectedMessage": "AQQBAAAAAAAAAAAAAAAAAAA" },
+    "declined": { "reason": 2, "expectedMessage": "AQQCAAAAAAAAAAAAAAAAAAA" },
+    "other": { "reason": 3, "expectedMessage": "AQQDAAAAAAAAAAAAAAAAAAA" }
+  },
+  "privateMode": {
+    "hostMemberId": "m_host01",
+    "currentKeyVersion": 2,
+    "currentRoomKey": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "olderRoomKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "currentKeyProofs": {
+      "m_alice01": "DAOZaLxuZdSZvqqDLN1BIOVLqSPyTC07TeU_Q9fAWEE",
+      "m_carol01": "kte_411Kz7Qe1_f7A81cAQy75MFE4OhxA4Sj2TWyLmQ",
+      "m_dave01": "H2-45xRfdijx0CfY5D8w2GirCf5nwdc7DShAy8srmA0"
+    },
+    "cases": [
+      {
+        "name": "current key proof accepted",
+        "memberId": "m_alice01",
+        "keyVersion": 2,
+        "proofRoomKey": "current",
+        "expected": "serve"
+      },
+      {
+        "name": "older version proof rejected",
+        "memberId": "m_bob01",
+        "keyVersion": 1,
+        "proofRoomKey": "older",
+        "expectedProof": "0VrFsR0frb6zkt0VEPoRqZV9Yp-VsAatMokVYi4vCIE",
+        "expected": "refuse",
+        "refuseReason": 1
+      },
+      {
+        "name": "admitted returning member served",
+        "memberId": "m_carol01",
+        "keyless": true,
+        "admitted": true,
+        "expected": "serve"
+      },
+      {
+        "name": "kicked member refused",
+        "memberId": "m_dave01",
+        "keyless": true,
+        "admitted": false,
+        "expected": "refuse",
+        "refuseReason": 1
+      },
+      {
+        "name": "HELLO with version 0 and a valid proof",
+        "memberId": "m_alice01",
+        "keyVersion": 0,
+        "proofRoomKey": "current",
+        "expected": "serve"
+      }
+    ]
   },
   "keyFrame": {
     "keyVersion": 2,

@@ -9,7 +9,9 @@ import {
   b64urlEncode,
   decodeMessage,
   encodeHello,
+  encodeHelloRequest,
   encodeKey,
+  encodeRefuse,
   formatSafetyCode,
   generateChatNonce,
   generateKeyShareNonce,
@@ -22,10 +24,14 @@ import {
   verifyRoomKeyProof,
   wrapRoomKey,
   KEY_SHARE_MAGIC,
+  MIN_SERVER_FRAME_BYTES,
   KeyShareSession,
+  DEFAULT_TIMING,
+  type ChatFrameRequest,
   type KeyShareEvent,
   type KeyShareMessage,
   type KeyShareOptions,
+  type KeyShareTiming,
   type Outputs,
 } from "../src/clientkit/keyshare/index.js";
 
@@ -50,6 +56,33 @@ interface Vector {
     keyVersion: number;
     expectedProof: string;
     expectedMessage: string;
+  };
+  helloWithUnknownVersion: {
+    memberId: string;
+    privateKey: string;
+    publicKey: string;
+    keyVersion: number;
+    expectedProof: string;
+    expectedMessage: string;
+  };
+  refuse: Record<"privateRoom" | "declined" | "other", { reason: number; expectedMessage: string }>;
+  privateMode: {
+    hostMemberId: string;
+    currentKeyVersion: number;
+    currentRoomKey: string;
+    olderRoomKey: string;
+    currentKeyProofs: Record<string, string>;
+    cases: Array<{
+      name: string;
+      memberId: string;
+      keyVersion?: number;
+      proofRoomKey?: "current" | "older";
+      expectedProof?: string;
+      keyless?: boolean;
+      admitted?: boolean;
+      expected: "serve" | "refuse";
+      refuseReason?: number;
+    }>;
   };
   helloWithoutProof: {
     memberId: string;
@@ -163,9 +196,152 @@ describe("keyshare test vectors", () => {
     });
     expect(b64urlEncode(zeroProof)).toBe(h.expectedZeroProofMessage);
 
-    const bad = Buffer.from(message);
-    bad[68] = 1; // non-zero proof with key version 0
-    expect(decodeMessage(bad)).toBeNull();
+    // key version 0 with a non-zero proof is valid: the sender holds a key
+    // but does not know its version (an invite link joiner).
+    const unknown = vector.helloWithUnknownVersion;
+    const unknownPair = keyPairFromPrivate(Buffer.from(unknown.privateKey, "hex"));
+    const unknownProof = roomKeyProof(
+      Buffer.from(vector.roomKey, "base64url"),
+      vector.partyCode,
+      unknown.memberId,
+      unknownPair.publicKey,
+    );
+    expect(b64urlEncode(unknownProof)).toBe(unknown.expectedProof);
+    const unknownMessage = encodeHello({
+      publicKey: unknownPair.publicKey,
+      keyVersion: unknown.keyVersion,
+      proof: unknownProof,
+    });
+    expect(b64urlEncode(unknownMessage)).toBe(unknown.expectedMessage);
+    const decodedUnknown = decodeMessage(unknownMessage);
+    expect(decodedUnknown?.type).toBe("hello");
+    if (decodedUnknown?.type === "hello") {
+      expect(decodedUnknown.keyVersion).toBe(0);
+      expect(b64urlEncode(decodedUnknown.proof)).toBe(unknown.expectedProof);
+    }
+  });
+
+  it("encodes and decodes REFUSE with 17-byte padding", () => {
+    for (const key of ["privateRoom", "declined", "other"] as const) {
+      const entry = vector.refuse[key];
+      const message = encodeRefuse(entry.reason as 1 | 2 | 3);
+      expect(message).toHaveLength(17);
+      expect(b64urlEncode(message)).toBe(entry.expectedMessage);
+      const decoded = decodeMessage(message);
+      expect(decoded).toEqual({ type: "refuse", reason: entry.reason });
+      // Decoders ignore trailing bytes.
+      const padded = Buffer.concat([message, Buffer.from([9, 9])]);
+      expect(decodeMessage(padded)).toEqual({ type: "refuse", reason: entry.reason });
+    }
+    const request = encodeHelloRequest();
+    expect(request).toHaveLength(17);
+    expect(decodeMessage(Buffer.concat([request, Buffer.from([1, 2])]))).toEqual({
+      type: "hello_request",
+    });
+  });
+
+  it("evaluates the private-mode HELLO cases", () => {
+    const pm = vector.privateMode;
+    const makeHost = () => {
+      const clock = new FakeClock();
+      const roster = Object.values(vector.members).map((member) => ({
+        memberId: member.memberId,
+        isHost: member.memberId === pm.hostMemberId,
+      }));
+      const host = new KeyShareSession({
+        partyCode: vector.partyCode,
+        memberId: pm.hostMemberId,
+        now: clock.now,
+        random: seededRandom(77),
+        policy: "private",
+        initialKey: Buffer.from(pm.currentRoomKey, "base64url"),
+        initialKeyVersion: pm.currentKeyVersion,
+      });
+      host.start(roster);
+      clock.advance(1000);
+      host.tick();
+      return { host, clock, roster };
+    };
+    const sendHello = (
+      host: KeyShareSession,
+      roster: Array<{ memberId: string; isHost: boolean }>,
+      memberId: string,
+      message: { keyVersion: number; proof: Buffer },
+      clock: FakeClock,
+      nonceByte: number,
+    ) => {
+      const publicKey = Buffer.from(
+        vector.members[Object.entries(vector.members).find((entry) => entry[1].memberId === memberId)![0]].publicKey,
+        "base64url",
+      );
+      host.updateRoster(roster);
+      const ct = b64urlEncode(encodeHello({ publicKey, ...message }));
+      const nonce = b64urlEncode(
+        Buffer.concat([Buffer.from(KEY_SHARE_MAGIC), Buffer.alloc(8, nonceByte)]),
+      );
+      const result = host.receiveFrame(memberId, nonce, ct);
+      clock.advance(600);
+      const outputs = [...result.outputs.events.map((e) => e), ...host.tick().events];
+      return outputs;
+    };
+
+    for (const [index, testCase] of pm.cases.entries()) {
+      const { host, clock, roster } = makeHost();
+      if (testCase.name === "admitted returning member served") {
+        // Admit the member first with a valid current-key proof.
+        const proof = Buffer.from(pm.currentKeyProofs[testCase.memberId], "base64url");
+        sendHello(host, roster, testCase.memberId, { keyVersion: pm.currentKeyVersion, proof }, clock, 100);
+        expect(host.isAdmitted(testCase.memberId)).toBe(true);
+        const events = sendHello(host, roster, testCase.memberId, { keyVersion: 0, proof: Buffer.alloc(32) }, clock, 101);
+        expect(events.some((e) => e.type === "KeyRefused")).toBe(false);
+      } else if (testCase.name === "kicked member refused") {
+        const proof = Buffer.from(pm.currentKeyProofs[testCase.memberId], "base64url");
+        sendHello(host, roster, testCase.memberId, { keyVersion: pm.currentKeyVersion, proof }, clock, 102);
+        expect(host.isAdmitted(testCase.memberId)).toBe(true);
+        // Kick: remove from roster, then the member rejoins the roster by id.
+        host.updateRoster(roster.filter((m) => m.memberId !== testCase.memberId));
+        expect(host.isAdmitted(testCase.memberId)).toBe(false);
+        const events = sendHello(host, roster, testCase.memberId, { keyVersion: 0, proof: Buffer.alloc(32) }, clock, 103);
+        expect(events.some((e) => e.type === "KeyRefused" && e.reasonCode === 1)).toBe(true);
+      } else {
+        const proof = testCase.keyless
+          ? Buffer.alloc(32)
+          : testCase.proofRoomKey === "older"
+            ? roomKeyProof(
+                Buffer.from(pm.olderRoomKey, "base64url"),
+                vector.partyCode,
+                testCase.memberId,
+                keyPairFromPrivate(
+                  Buffer.from(
+                    vector.members[
+                      Object.entries(vector.members).find((e) => e[1].memberId === testCase.memberId)![0]
+                    ].privateKey,
+                    "hex",
+                  ),
+                ).publicKey,
+              )
+            : Buffer.from(pm.currentKeyProofs[testCase.memberId], "base64url");
+        if (testCase.proofRoomKey === "older") {
+          expect(b64urlEncode(proof)).toBe(testCase.expectedProof);
+        }
+        const events = sendHello(
+          host,
+          roster,
+          testCase.memberId,
+          { keyVersion: testCase.keyVersion ?? 0, proof },
+          clock,
+          index + 1,
+        );
+        if (testCase.expected === "refuse") {
+          expect(
+            events.some((e) => e.type === "KeyRefused" && e.reasonCode === (testCase.refuseReason ?? 1)),
+            testCase.name,
+          ).toBe(true);
+        } else {
+          expect(events.some((e) => e.type === "KeyRefused"), testCase.name).toBe(false);
+        }
+      }
+    }
   });
 
   it("reproduces a KEY frame with three entries and unwraps one entry", () => {
@@ -397,6 +573,14 @@ interface SimOptions {
   burst?: number;
   refillPerSecond?: number;
   forceTooLongOnKeyOnce?: boolean;
+  timing?: Partial<KeyShareTiming>;
+}
+
+interface PendingChat {
+  memberId: string;
+  request: ChatFrameRequest;
+  createdAt: number;
+  releasedAt: number | null;
 }
 
 interface Delivery {
@@ -437,6 +621,8 @@ class Simulation {
   readonly reorderMs: number;
   readonly burst: number;
   readonly refill: number;
+  readonly timing: Partial<KeyShareTiming>;
+  readonly chats: PendingChat[] = [];
 
   constructor(options: SimOptions = {}) {
     this.maxBytes = options.maxBytes ?? 1280;
@@ -445,6 +631,7 @@ class Simulation {
     this.burst = options.burst ?? 5;
     this.refill = options.refillPerSecond ?? 0.7;
     this.forceTooLong = options.forceTooLongOnKeyOnce ?? false;
+    this.timing = options.timing ?? {};
     const rng = seededRandom(0x9e3779b9);
     this.netRandom = () => rng(4).readUInt32BE(0) / 0x1_0000_0000;
   }
@@ -464,6 +651,7 @@ class Simulation {
       now: this.clock.now,
       random: seededRandom(1000 + this.seed * 7919),
       maxFrameBytes: this.maxBytes,
+      timing: this.timing,
       ...options,
     });
     this.seed += 1;
@@ -481,12 +669,14 @@ class Simulation {
   }
 
   /** Kick, leave or disconnect past grace: member removed, host promoted if needed. */
-  removeMember(id: string): void {
+  removeMember(id: string, promoteId?: string): void {
     const member = this.members.get(id);
     if (member === undefined) return;
     member.active = false;
     this.order = this.order.filter((value) => value !== id);
-    if (this.hostId === id) this.hostId = this.order.length > 0 ? this.order[0] : null;
+    if (this.hostId === id) {
+      this.hostId = promoteId ?? (this.order.length > 0 ? this.order[0] : null);
+    }
     const roster = this.roster();
     for (const [otherId, other] of this.members) {
       if (!other.active) continue;
@@ -506,6 +696,48 @@ class Simulation {
     return this.eventLog.filter((entry) => entry.memberId === id).map((entry) => entry.event);
   }
 
+  startChat(id: string, plaintext: string): PendingChat {
+    const member = this.members.get(id);
+    if (member === undefined) throw new Error("unknown member");
+    const request = member.session.encryptChat(plaintext);
+    const chat: PendingChat = {
+      memberId: id,
+      request,
+      createdAt: this.clock.value,
+      releasedAt: null,
+    };
+    this.chats.push(chat);
+    return chat;
+  }
+
+  private releaseChats(): void {
+    for (const chat of this.chats) {
+      if (chat.releasedAt !== null) continue;
+      if (chat.request.release()) chat.releasedAt = this.clock.value;
+    }
+  }
+
+  handleServerError(id: string, error: string): void {
+    const member = this.members.get(id);
+    if (member === undefined) return;
+    this.capture(id, member.session.onServerError(error));
+    this.pump();
+  }
+
+  allow(hostId: string, memberId: string): void {
+    const member = this.members.get(hostId);
+    if (member === undefined) return;
+    this.capture(hostId, member.session.allow(memberId));
+    this.pump();
+  }
+
+  deny(hostId: string, memberId: string): void {
+    const member = this.members.get(hostId);
+    if (member === undefined) return;
+    this.capture(hostId, member.session.deny(memberId));
+    this.pump();
+  }
+
   runFor(ms: number, step = 50): void {
     const end = this.clock.value + ms;
     while (this.clock.value < end) {
@@ -517,6 +749,7 @@ class Simulation {
         this.capture(id, member.session.tick());
         this.pump();
       }
+      this.releaseChats();
     }
   }
 
@@ -779,7 +1012,7 @@ describe("keyshare lifecycle simulation", () => {
     const sim = new Simulation();
     sim.addMember("m_host", { createKey: true });
     const newHost = sim.addMember("m_newhost");
-    const holder = sim.addMember("m_holder", { initialKey: TEST_KEY });
+    const holder = sim.addMember("m_holder", { initialKey: TEST_KEY, initialKeyVersion: 1 });
     sim.runFor(100, 50); // host has not yet answered the key-less joiner
     expect(newHost.holdsKey()).toBe(false);
     expect(holder.holdsKey()).toBe(true);
@@ -795,36 +1028,56 @@ describe("keyshare lifecycle simulation", () => {
 
   it("private mode refuses code-only joiners, serves valid proofs and rejects forged ones", () => {
     const sim = new Simulation();
-    const host = sim.addMember("m_host", { initialKey: TEST_KEY });
+    const host = sim.addMember("m_host", { initialKey: TEST_KEY, initialKeyVersion: 1 });
     sim.setPrivateMode("m_host", true);
 
     const codeOnly = sim.addMember("m_codeonly");
     sim.runFor(31000, 500);
     expect(codeOnly.holdsKey()).toBe(false);
-    expect(sim.eventsFor("m_codeonly").some((e) => e.type === "NoKey")).toBe(true);
+    // REFUSE stops the HELLO retries: no NoKey, but KeyRefused reason 1.
+    expect(sim.eventsFor("m_codeonly").some((e) => e.type === "NoKey")).toBe(false);
+    expect(
+      sim
+        .eventsFor("m_codeonly")
+        .some((e) => e.type === "KeyRefused" && e.reasonCode === 1),
+    ).toBe(true);
     expect(
       sim
         .eventsFor("m_host")
         .some((e) => e.type === "KeyRefused" && e.reason === "needs_invite_link"),
     ).toBe(true);
     expect(sim.relayLog.some((e) => e.from === "m_host" && e.type === "key")).toBe(false);
+    const helloFramesBefore = sim.relayLog.filter((e) => e.from === "m_codeonly").length;
+    sim.runFor(31000, 500);
+    expect(sim.relayLog.filter((e) => e.from === "m_codeonly").length).toBe(helloFramesBefore);
 
+    // Invite link joiner does not know the key version: it sends version 0 with a proof.
     const linkJoiner = sim.addMember("m_link", { initialKey: TEST_KEY });
-    sim.runFor(500, 100);
+    expect(linkJoiner.currentKeyVersion()).toBeNull();
+    sim.runFor(1000, 100);
     expect(linkJoiner.holdsKey()).toBe(true);
+    expect(linkJoiner.currentKeyVersion()).toBe(1);
+    expect(linkJoiner.currentSafetyCode()?.code).toBe(host.currentSafetyCode()?.code);
     expect(host.knownPublicKey("m_link")?.verified).toBe(true);
-    expect(host.knownPublicKey("m_codeonly")?.verified).toBe(false);
+    expect(host.knownPublicKey("m_codeonly")).toBeNull();
 
+    const hostKeyFramesBeforeForged = sim.relayLog.filter(
+      (e) => e.from === "m_host" && e.type === "key",
+    ).length;
     const forged = sim.addMember("m_forged", { initialKey: Buffer.alloc(32, 9) });
-    sim.runFor(500, 100);
+    sim.runFor(1000, 100);
     expect(host.knownPublicKey("m_forged")).toBeNull();
-    expect(sim.relayLog.some((e) => e.from === "m_host" && e.type === "key")).toBe(false);
-    expect(forged.holdsKey()).toBe(true);
-    expect(forged.currentSafetyCode()?.code).not.toBe(linkJoiner.currentSafetyCode()?.code);
+    expect(
+      sim.eventsFor("m_forged").some((e) => e.type === "KeyRefused" && e.reasonCode === 1),
+    ).toBe(true);
+    expect(
+      sim.relayLog.filter((e) => e.from === "m_host" && e.type === "key").length,
+    ).toBe(hostKeyFramesBeforeForged);
+    expect(forged.currentSafetyCode()).toBeNull();
 
-    // Removing a verified member triggers a rekey for verified members only.
+    // Removing a verified member triggers a rekey for admitted members only.
     const linkB = sim.addMember("m_link2", { initialKey: TEST_KEY });
-    sim.runFor(500, 100);
+    sim.runFor(1000, 100);
     expect(host.knownPublicKey("m_link2")?.verified).toBe(true);
     const keyFramesBefore = sim.relayLog.filter(
       (e) => e.from === "m_host" && e.type === "key",
@@ -839,6 +1092,7 @@ describe("keyshare lifecycle simulation", () => {
     ).toBeGreaterThan(keyFramesBefore);
     expect(host.knownPublicKey("m_forged")).toBeNull();
     expect(codeOnly.holdsKey()).toBe(false);
+    expect(host.isAdmitted("m_link")).toBe(false);
   });
 
   it("ignores replayed and older KEY frames", () => {
@@ -892,7 +1146,7 @@ describe("keyshare lifecycle simulation", () => {
 
   it("falls back to ordinary chat decryption for a normal chat nonce that starts with the magic", () => {
     const sim = new Simulation();
-    const host = sim.addMember("m_host", { initialKey: TEST_KEY });
+    const host = sim.addMember("m_host", { initialKey: TEST_KEY, initialKeyVersion: 1 });
     const joiner = sim.addMember("m_joiner");
     sim.runFor(2000, 50);
     expect(joiner.holdsKey()).toBe(true);
@@ -931,6 +1185,229 @@ describe("keyshare lifecycle simulation", () => {
       expect(joiner.currentSafetyCode()?.code).toBe(host.currentSafetyCode()?.code);
     }
     expect(maxFramesInWindow(sim.relayLog, "m_host", 5000)).toBeLessThanOrEqual(3);
+  });
+
+  it("rekeys with the deterministic ladder after host migration", () => {
+    const sim = new Simulation();
+    sim.addMember("m_host", { createKey: true });
+    const aaa = sim.addMember("m_aaa", { initialKey: TEST_KEY, initialKeyVersion: 1 });
+    const zzz = sim.addMember("m_zzz", { initialKey: TEST_KEY, initialKeyVersion: 1 });
+    const newHost = sim.addMember("m_newhost");
+    sim.runFor(100, 50);
+    expect(newHost.holdsKey()).toBe(false);
+
+    sim.removeMember("m_host", "m_newhost");
+    // Rank 0 (m_aaa) acts after 2 s + 0..200 ms jitter.
+    sim.runFor(1900, 50);
+    expect(sim.relayLog.some((e) => e.from === "m_aaa" && e.type === "key" && e.version === 2)).toBe(false);
+    // The rekey frame may wait for the 3-per-5-s key-sharing cap after the
+    // serve frame in the same ladder tick.
+    sim.runFor(5000, 50);
+    expect(sim.relayLog.some((e) => e.from === "m_aaa" && e.type === "key" && e.version === 2)).toBe(true);
+    const aaaKeyAt = sim.relayLog.find(
+      (e) => e.from === "m_aaa" && e.type === "key" && e.version === 2,
+    )!.at;
+    // Removal happened at t = 100 ms; rank 0 acts between t = 2100 and 2300 ms.
+    expect(aaaKeyAt).toBeGreaterThanOrEqual(2100);
+    expect(aaaKeyAt).toBeLessThanOrEqual(5500);
+    // If rank 1 sends the same version before rank 0's frame clears the rate
+    // cap, the same-version tie-break keeps the smaller distributor's key.
+    sim.runFor(3000, 100);
+    expect(newHost.holdsKey()).toBe(true);
+    expect(newHost.currentKeyVersion()).toBe(2);
+    expect(aaa.currentKeyVersion()).toBe(2);
+    expect(zzz.currentKeyVersion()).toBe(2);
+    expect(newHost.currentSafetyCode()?.code).toBe(aaa.currentSafetyCode()?.code);
+    expect(zzz.currentSafetyCode()?.code).toBe(aaa.currentSafetyCode()?.code);
+  });
+
+  it("breaks a same-version tie by the smaller distributor id and keeps the other key for grace", () => {
+    const targetPrivate = Buffer.alloc(32, 0x17);
+    const targetPair = keyPairFromPrivate(targetPrivate);
+    const makeRng = () => {
+      const tail = seededRandom(4242);
+      let first = true;
+      return (length: number): Buffer => {
+        if (first && length === 32) {
+          first = false;
+          return Buffer.from(targetPrivate);
+        }
+        return tail(length);
+      };
+    };
+    const clock = new FakeClock();
+    const roster = [
+      { memberId: "m_a", isHost: true },
+      { memberId: "m_b", isHost: false },
+      { memberId: "m_self", isHost: false },
+    ];
+    const key1 = Buffer.alloc(32, 0x21);
+    const keyA = Buffer.alloc(32, 0x41);
+    const keyB = Buffer.alloc(32, 0x42);
+    const makeFrame = (distributorId: string, roomKey: Buffer, nonceByte: number) => {
+      const ephemeral = keyPairFromPrivate(Buffer.alloc(32, nonceByte + 1));
+      const entryNonce = Buffer.alloc(12, nonceByte);
+      const wrapped = wrapRoomKey({
+        roomKey,
+        keyVersion: 2,
+        partyCode: PARTY_CODE,
+        distributorMemberId: distributorId,
+        recipientMemberId: "m_self",
+        distributorEphemeralPrivateKey: ephemeral.privateKey,
+        recipientPublicKey: targetPair.publicKey,
+        nonce: entryNonce,
+      });
+      const ct = encodeKey({
+        type: "key",
+        keyVersion: 2,
+        distributorPublicKey: ephemeral.publicKey,
+        entries: [{ recipientMemberId: "m_self", nonce: entryNonce, wrapped }],
+      });
+      const nonce = Buffer.concat([Buffer.from(KEY_SHARE_MAGIC), Buffer.alloc(8, nonceByte)]);
+      return { nonce: b64urlEncode(nonce), ct: b64urlEncode(ct) };
+    };
+
+    for (const order of ["bigger-first", "smaller-first"] as const) {
+      const session = new KeyShareSession({
+        partyCode: PARTY_CODE,
+        memberId: "m_self",
+        now: clock.now,
+        random: makeRng(),
+        initialKey: key1,
+        initialKeyVersion: 1,
+      });
+      session.start(roster);
+      const frames =
+        order === "bigger-first"
+          ? [
+              { from: "m_b", frame: makeFrame("m_b", keyB, 3) },
+              { from: "m_a", frame: makeFrame("m_a", keyA, 4) },
+            ]
+          : [
+              { from: "m_a", frame: makeFrame("m_a", keyA, 5) },
+              { from: "m_b", frame: makeFrame("m_b", keyB, 6) },
+            ];
+      for (const item of frames) {
+        clock.advance(100);
+        const result = session.receiveFrame(item.from, item.frame.nonce, item.frame.ct);
+        expect(result.handled).toBe(true);
+      }
+      expect(session.currentKeyVersion()).toBe(2);
+      // The adopted key is always from the smaller distributor id (m_a).
+      expect(session.currentSafetyCode()?.digits).toBe(
+        safetyCodeNumber(keyA, PARTY_CODE, 2),
+      );
+      // A chat message sealed under the other key still decrypts in the grace period.
+      const nonce = Buffer.concat([Buffer.from([1, 2, 3, 4]), Buffer.alloc(8, 0x55)]);
+      const ct = sealChat(keyB, "under the other tie key", nonce, PARTY_CODE, "m_b");
+      expect(
+        session.decryptChat("m_b", b64urlEncode(nonce), b64urlEncode(ct)),
+      ).toBe("under the other tie key");
+      const nonceA = Buffer.concat([Buffer.from([5, 6, 7, 8]), Buffer.alloc(8, 0x66)]);
+      const ctA = sealChat(keyA, "under the adopted key", nonceA, PARTY_CODE, "m_a");
+      expect(session.decryptChat("m_a", b64urlEncode(nonceA), b64urlEncode(ctA))).toBe(
+        "under the adopted key",
+      );
+    }
+  });
+
+  it("keeps chat delays short during a nine-member handshake on one shared budget", () => {
+    const sim = new Simulation();
+    const host = sim.addMember("m_host", { createKey: true });
+    const joiners: string[] = [];
+    for (let i = 1; i <= 9; i += 1) {
+      const id = `m_join${String(i).padStart(2, "0")}`;
+      joiners.push(id);
+      sim.addMember(id);
+    }
+    const chats: PendingChat[] = [];
+    for (let i = 0; i < 8; i += 1) {
+      chats.push(sim.startChat("m_host", `typing ${i}`));
+      sim.runFor(1000, 50);
+    }
+    sim.runFor(3000, 50);
+    for (const joiner of joiners) {
+      expect(sim.members.get(joiner)!.session.holdsKey()).toBe(true);
+      expect(sim.members.get(joiner)!.session.currentKeyVersion()).toBe(1);
+    }
+    expect(sim.errorsLog).toEqual([]);
+    for (const chat of chats) {
+      expect(chat.releasedAt, "chat frame should be released").not.toBeNull();
+      expect(chat.releasedAt! - chat.createdAt).toBeLessThanOrEqual(3500);
+    }
+    // Key-sharing frames still respect the 3 per 5 s cap.
+    expect(maxFramesInWindow(sim.relayLog, "m_host", 5000)).toBeLessThanOrEqual(3);
+  });
+
+  it("ASK mode asks the application, batches allowed members, and denies with REFUSE reason 2", () => {
+    const sim = new Simulation({ timing: { askTimeoutMs: 5000 } });
+    const host = sim.addMember("m_host", { createKey: true, policy: "ask" });
+    const allowed = sim.addMember("m_allowed");
+    const denied = sim.addMember("m_denied");
+    const ignored = sim.addMember("m_ignored");
+    sim.runFor(100, 50);
+    const requests = sim
+      .eventsFor("m_host")
+      .filter((e): e is Extract<KeyShareEvent, { type: "KeyRequested" }> => e.type === "KeyRequested")
+      .map((e) => e.memberId)
+      .sort();
+    expect(requests).toEqual(["m_allowed", "m_denied", "m_ignored"]);
+    expect(allowed.holdsKey()).toBe(false);
+
+    sim.allow("m_host", "m_allowed");
+    sim.deny("m_host", "m_denied");
+    sim.runFor(1500, 50);
+    expect(allowed.holdsKey()).toBe(true);
+    expect(allowed.currentKeyVersion()).toBe(1);
+    expect(denied.holdsKey()).toBe(false);
+    expect(
+      sim.eventsFor("m_denied").some((e) => e.type === "KeyRefused" && e.reasonCode === 2),
+    ).toBe(true);
+    const deniedFrames = sim.relayLog.filter((e) => e.from === "m_denied").length;
+    sim.runFor(2000, 100);
+    expect(sim.relayLog.filter((e) => e.from === "m_denied").length).toBe(deniedFrames);
+
+    // Unanswered requests auto-deny after askTimeoutMs with REFUSE reason 2.
+    sim.runFor(4000, 100);
+    expect(ignored.holdsKey()).toBe(false);
+    expect(
+      sim.eventsFor("m_ignored").some((e) => e.type === "KeyRefused" && e.reasonCode === 2),
+    ).toBe(true);
+  });
+
+  it("emits ServerLimitTooLow on chat_too_long for HELLO and stops key sharing", () => {
+    const clock = new FakeClock();
+    const session = new KeyShareSession({
+      partyCode: PARTY_CODE,
+      memberId: "m_host",
+      now: clock.now,
+      random: seededRandom(9),
+      createKey: true,
+    });
+    const startOut = session.start([{ memberId: "m_host", isHost: true }]);
+    expect(startOut.frames.some((f) => f.message.type === "hello")).toBe(true);
+    expect(MIN_SERVER_FRAME_BYTES).toBe(256);
+    const errOut = session.onServerError("chat_too_long");
+    expect(errOut.events.some((e) => e.type === "ServerLimitTooLow")).toBe(true);
+    // Later ticks produce no key-sharing frames.
+    clock.advance(1000);
+    session.updateRoster([
+      { memberId: "m_host", isHost: true },
+      { memberId: "m_joiner", isHost: false },
+    ]);
+    expect(session.tick().frames).toEqual([]);
+  });
+
+  it("emits KeyVersionLimit at version 255 and stops rekeying", () => {
+    const hostSim = new Simulation();
+    const host = hostSim.addMember("m_host", { initialKey: TEST_KEY, initialKeyVersion: 255 });
+    const other = hostSim.addMember("m_other", { initialKey: TEST_KEY, initialKeyVersion: 255 });
+    hostSim.runFor(200, 50);
+    hostSim.removeMember("m_other");
+    hostSim.runFor(500, 50);
+    expect(host.currentKeyVersion()).toBe(255);
+    expect(hostSim.eventsFor("m_host").some((e) => e.type === "KeyVersionLimit")).toBe(true);
+    expect(other.currentKeyVersion()).toBe(255);
   });
 });
 
@@ -1157,6 +1634,7 @@ describe("keyshare over the real Node hub", () => {
 
       // Ordinary encrypted chat decrypts for all three.
       const message = sessions.second.encryptChat("hello over the real hub");
+      expect(message.release()).toBe(true);
       conns.second.ws.send(
         JSON.stringify({ type: "chat", enc: 1, nonce: message.nonce, ct: message.ct }),
       );
