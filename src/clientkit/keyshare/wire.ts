@@ -13,6 +13,13 @@ export const PROTOCOL_VERSION = 1;
 export const TYPE_HELLO = 1;
 export const TYPE_KEY = 2;
 export const TYPE_HELLO_REQUEST = 3;
+export const TYPE_REFUSE = 4;
+
+/** REFUSE reason byte values. */
+export const REFUSE_PRIVATE_ROOM = 1;
+export const REFUSE_DECLINED = 2;
+export const REFUSE_OTHER = 3;
+export type RefuseReasonCode = 1 | 2 | 3;
 
 export const WRAPPED_BYTES = KEY_BYTES + TAG_BYTES;
 
@@ -24,6 +31,8 @@ export const KEY_HEADER_BYTES = 2 + 1 + PUBLIC_KEY_BYTES + 1;
 export const KEY_ENTRY_FIXED_BYTES = 1 + NONCE_BYTES + WRAPPED_BYTES;
 /** HELLO_REQUEST is 2 bytes, padded with 15 zero bytes to meet the 17-byte chat minimum. */
 export const HELLO_REQUEST_BYTES = 17;
+/** REFUSE is 3 bytes, padded with 14 zero bytes to meet the 17-byte chat minimum. */
+export const REFUSE_BYTES = 17;
 
 export interface HelloMessage {
   type: "hello";
@@ -35,6 +44,11 @@ export interface HelloMessage {
 
 export interface HelloRequestMessage {
   type: "hello_request";
+}
+
+export interface RefuseMessage {
+  type: "refuse";
+  reason: RefuseReasonCode;
 }
 
 export interface KeyEntry {
@@ -50,7 +64,7 @@ export interface KeyMessage {
   entries: KeyEntry[];
 }
 
-export type KeyShareMessage = HelloMessage | KeyMessage | HelloRequestMessage;
+export type KeyShareMessage = HelloMessage | KeyMessage | HelloRequestMessage | RefuseMessage;
 
 export interface ChatCarrier {
   nonce: string;
@@ -76,6 +90,17 @@ export function encodeHelloRequest(): Buffer {
   const out = Buffer.alloc(HELLO_REQUEST_BYTES);
   out[0] = PROTOCOL_VERSION;
   out[1] = TYPE_HELLO_REQUEST;
+  return out;
+}
+
+export function encodeRefuse(reason: RefuseReasonCode): Buffer {
+  if (reason !== REFUSE_PRIVATE_ROOM && reason !== REFUSE_DECLINED && reason !== REFUSE_OTHER) {
+    throw new Error("bad refuse reason");
+  }
+  const out = Buffer.alloc(REFUSE_BYTES);
+  out[0] = PROTOCOL_VERSION;
+  out[1] = TYPE_REFUSE;
+  out[2] = reason;
   return out;
 }
 
@@ -125,9 +150,9 @@ export function decodeMessage(bytes: Uint8Array): KeyShareMessage | null {
     if (publicKey[0] !== 0x04) return null;
     const keyVersion = buf[67];
     const proof = buf.subarray(68, 68 + PROOF_BYTES);
-    if (keyVersion === 0) {
-      for (const byte of proof) if (byte !== 0) return null;
-    }
+    // keyVersion 0 with a zero proof is keyless. A non-zero proof with
+    // keyVersion 0 means the sender holds a key but does not know its version
+    // (an invite link joiner), so both forms are valid here.
     return {
       type: "hello",
       publicKey: Buffer.from(publicKey),
@@ -137,8 +162,19 @@ export function decodeMessage(bytes: Uint8Array): KeyShareMessage | null {
   }
   if (type === TYPE_HELLO_REQUEST) {
     // 15 trailing zero bytes pad the 2-byte message to the 17-byte chat minimum.
+    // Decoders ignore trailing bytes after offset 1.
     if (buf.length < 2) return null;
     return { type: "hello_request" };
+  }
+  if (type === TYPE_REFUSE) {
+    // 14 trailing zero bytes pad the 3-byte message to 17 bytes.
+    // Decoders ignore trailing bytes after offset 2.
+    if (buf.length < 3) return null;
+    const reason = buf[2];
+    if (reason !== REFUSE_PRIVATE_ROOM && reason !== REFUSE_DECLINED && reason !== REFUSE_OTHER) {
+      return null;
+    }
+    return { type: "refuse", reason };
   }
   if (type === TYPE_KEY) {
     if (buf.length < KEY_HEADER_BYTES) return null;
@@ -188,6 +224,7 @@ export function decodeMessage(bytes: Uint8Array): KeyShareMessage | null {
 export function encodeMessage(message: KeyShareMessage): Buffer {
   if (message.type === "hello") return encodeHello(message);
   if (message.type === "hello_request") return encodeHelloRequest();
+  if (message.type === "refuse") return encodeRefuse(message.reason);
   return encodeKey(message);
 }
 
