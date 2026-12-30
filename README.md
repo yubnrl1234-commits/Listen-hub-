@@ -48,7 +48,9 @@ the frame to the room. It never holds a key and never sees plaintext, and it
 stores neither. The frame, the validation order and the client guidance are in
 [docs/PROTOCOL.md](docs/PROTOCOL.md) section 13. Key sharing for members who
 join with only the room code is described in
-[docs/KEY_SHARING.md](docs/KEY_SHARING.md).
+[docs/KEY_SHARING.md](docs/KEY_SHARING.md). Replies, edits and deletes use a
+plaintext message envelope inside the same encryption, described in
+[docs/MESSAGE_ENVELOPE.md](docs/MESSAGE_ENVELOPE.md).
 
 ## Server registry
 
