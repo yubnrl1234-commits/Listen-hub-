@@ -24,28 +24,36 @@ public sealed interface PlaybackAdvice {
  * Compares the local player with the playhead and returns one advice.
  *
  * - inside the dead zone: [PlaybackAdvice.None]
- * - between the dead zone and the seek threshold: a small rate nudge,
- *   1.03 when behind and 0.97 when ahead
- * - over the seek threshold: [PlaybackAdvice.Seek]
+ * - over the seek threshold for [Thresholds.seekConfirmations] readings in a
+ *   row: [PlaybackAdvice.Seek]
  * - a play/pause change: [PlaybackAdvice.Seek]
+ * - with nudging enabled, between the dead zone and the seek threshold: a small
+ *   rate nudge, 1.03 when behind and 0.97 when ahead
  *
- * A seek is followed by a cooldown, and the dead zone shrinks once a nudge is
- * active, so the advice does not oscillate around a threshold. The class holds
- * only those two small pieces of state and takes `nowMs` from the caller, so it
- * stays a pure function of its inputs.
+ * Nudging (rate changes) is off by default. The default seek threshold is
+ * 1200 ms, it needs two consecutive readings over it, and a seek is followed by
+ * a 6 second cooldown. The dead zone shrinks once a nudge is active, so the
+ * advice does not oscillate around a threshold. The class holds only those
+ * small pieces of state and takes `nowMs` from the caller, so it stays a pure
+ * function of its inputs.
  */
 public class DriftController(public val thresholds: Thresholds = Thresholds()) {
     public data class Thresholds(
         public val deadZoneMs: Long = 120,
-        public val seekMs: Long = 1_000,
+        public val seekMs: Long = 1_200,
         public val hysteresisMs: Long = 40,
         public val behindRate: Double = 1.03,
         public val aheadRate: Double = 0.97,
-        public val cooldownMs: Long = 3_000,
+        public val cooldownMs: Long = 6_000,
+        /** Readings over [seekMs] in a row before a seek. */
+        public val seekConfirmations: Int = 2,
+        /** Turn rate nudges on; off by default. */
+        public val nudgingEnabled: Boolean = false,
     )
 
     private var lastSeekAtMs: Long? = null
     private var nudging: Boolean = false
+    private var overSeekReadings: Int = 0
 
     public fun advise(
         playerPositionMs: Long,
@@ -54,11 +62,28 @@ public class DriftController(public val thresholds: Thresholds = Thresholds()) {
         targetIsPlaying: Boolean,
         nowMs: Long,
     ): PlaybackAdvice {
-        if (playerIsPlaying != targetIsPlaying) return seek(targetPositionMs, nowMs)
+        if (playerIsPlaying != targetIsPlaying) {
+            overSeekReadings = 0
+            return seek(targetPositionMs, nowMs)
+        }
 
         val drift = playerPositionMs - targetPositionMs
         val distance = abs(drift)
-        if (distance > thresholds.seekMs) return seek(targetPositionMs, nowMs)
+        if (distance > thresholds.seekMs) {
+            overSeekReadings += 1
+            if (overSeekReadings < thresholds.seekConfirmations.coerceAtLeast(1)) {
+                return PlaybackAdvice.None
+            }
+            val advice = seek(targetPositionMs, nowMs)
+            if (advice is PlaybackAdvice.Seek) overSeekReadings = 0
+            return advice
+        }
+        overSeekReadings = 0
+
+        if (!thresholds.nudgingEnabled) {
+            nudging = false
+            return PlaybackAdvice.None
+        }
 
         val deadZone = if (nudging) {
             (thresholds.deadZoneMs - thresholds.hysteresisMs).coerceAtLeast(0)

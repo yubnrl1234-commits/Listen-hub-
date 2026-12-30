@@ -13,7 +13,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * welcome frame, then one ping every [INTERVAL_MS].
  *
  * The frame rate stays far below `frame_rate_per_second` (30 by default):
- * three frames in 0.6 s, then one every 5 s.
+ * four frames in 0.9 s, then one every 15 s.
  *
  * Delays come from [delayMs] so a test does not wait. [isConnected] stops the
  * loop from sending while the socket is down; [start] begins a new burst and
@@ -66,9 +66,9 @@ public class PingScheduler(
     }
 
     public companion object {
-        public const val BURST_COUNT: Int = 3
+        public const val BURST_COUNT: Int = 4
         public const val BURST_GAP_MS: Long = 300
-        public const val INTERVAL_MS: Long = 5_000
+        public const val INTERVAL_MS: Long = 15_000
         /** The server's default `frame_rate_per_second`; pings stay well under it. */
         public const val SERVER_FRAME_BUDGET_PER_SECOND: Int = 30
     }

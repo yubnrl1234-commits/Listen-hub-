@@ -34,6 +34,12 @@ android/
 
 `PartySession` owns a `ClockSync`, a `PingScheduler` and a `Playhead`.
 
+- `PingScheduler` sends a burst of 4 pings 300 ms apart after the welcome, then
+  one ping every 15 s.
+- `DriftController` seeks only after 2 consecutive readings over 1200 ms, with
+  a 6 second cooldown. Nudging (rate changes) is off by default; pass
+  `DriftController.Thresholds(nudgingEnabled = true)` to turn it on.
+
 - `latencyMs: StateFlow<Long?>` is the median of the last five round-trip
 times, or null before the first pong.
 - `latencyLevel: StateFlow<LatencyLevel>` is `Disconnected` whenever the
@@ -181,6 +187,8 @@ Limits:
 - A kicked member keeps the old key unless a new room is made with a new key.
 - The server can drop or replay a frame. A client drops a nonce it already saw
   in the session (`NonceGuard`, newest 1000 nonces).
+- Bidirectional override characters (U+202A to U+202E and U+2066 to U+2069) are
+  removed from chat text before it is stored for display.
 
 ```kotlin
 // Create: a key is made and stored for you.

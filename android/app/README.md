@@ -62,12 +62,15 @@ The workflow `android-app.yml` uploads the APK as the artifact
 - `Chat`: shown only when the server lists the `chat` feature; otherwise the
   screen says so. Newest message is at the bottom and the list follows it. A
   locked row says `Can't read this message: no key` or `wrong key`. The server's
-  chat error frames appear as a short snackbar.
+  chat error frames appear as a short snackbar. Bidirectional override characters
+  are removed from the shown text.
 - `Playback`: track id and title fields, `Play` and `Pause`, `Previous`, `Next`,
   `-10 s` and `+10 s`. The readout shows the server playhead, the fake player
   position, the drift in ms, the current advice, `clockSynced`, the clock offset
-  and the round trip. The fake player moves with real time and applies `Nudge`
-  and `Seek` advice twice a second, so the drift shrinks while you watch.
+  and the round trip. The fake player moves with real time and applies the
+  advice twice a second, so the drift shrinks while you watch. By default the
+  advice is a seek after 2 readings over 1200 ms with a 6 second cooldown;
+  nudging is off by default.
 - `Log`: the last 100 events (activity frames, errors, bye).
 - `Leave` leaves at once. The back button asks first.
 

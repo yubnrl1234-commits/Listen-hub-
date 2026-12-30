@@ -94,10 +94,10 @@ class ClockSessionTest {
     fun `the pings are sent through the socket after the welcome`() = runTest {
         val time = FakeTimeSource()
         val (session, socket) = startSession(time)
-        advanceTimeBy(601)
+        advanceTimeBy(901)
         runCurrent()
         val pings = socket.sent.count { it.contains("\"type\":\"ping\"") }
-        assertEquals(3, pings, "sent frames: ${socket.sent}")
+        assertEquals(4, pings, "sent frames: ${socket.sent}")
         assertIs<ConnectionState.Connected>(session.connection.value)
     }
 

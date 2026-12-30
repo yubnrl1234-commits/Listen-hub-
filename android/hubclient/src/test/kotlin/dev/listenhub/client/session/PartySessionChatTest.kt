@@ -166,6 +166,20 @@ class PartySessionChatTest {
     }
 
     @Test
+    fun `bidi override characters are removed from plain and encrypted text`() = runTest {
+        val fixture = createSession()
+        fixture.socket.deliver(
+            "{\"type\":\"chat\",\"memberId\":\"m2\",\"displayName\":\"Bob\"," +
+                "\"text\":\"a\u202Eb\u2066c\u2069d\u202Ae\u202Cf\u2067g\",\"atMs\":3}",
+        )
+        val key = assertNotNull(fixture.key)
+        fixture.socket.deliver(sealedFrame(key, "se\u202Ecret\u2066 text"))
+        val chat = fixture.session.chat.value
+        assertEquals("abcdefg", chat[0].text)
+        assertEquals("secret text", chat[1].text)
+    }
+
+    @Test
     fun `no key means ChatNeedsKey and nothing is sent`() = runTest {
         val fixture = joinSession(key = null)
         assertEquals(RoomKeyState.NoKey, fixture.session.roomKeyState.value)

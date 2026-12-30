@@ -33,7 +33,7 @@ class PingSchedulerTest {
     )
 
     @Test
-    fun `a burst of three then one every five seconds`() = runTest {
+    fun `a burst of four then one every fifteen seconds`() = runTest {
         val recorder = Recorder()
         val pings = scheduler(recorder)
         pings.start()
@@ -47,16 +47,20 @@ class PingSchedulerTest {
         advanceTimeBy(301)
         runCurrent()
         assertEquals(listOf(0L, 300L, 600L), recorder.times)
+
+        advanceTimeBy(301)
+        runCurrent()
+        assertEquals(listOf(0L, 300L, 600L, 900L), recorder.times)
         assertEquals("""{"type":"ping","clientMs":0}""", recorder.frames.first())
 
-        advanceTimeBy(5001)
+        advanceTimeBy(15_001)
         runCurrent()
-        assertEquals(5_600L, recorder.times.last())
+        assertEquals(15_900L, recorder.times.last())
 
-        advanceTimeBy(5_001)
+        advanceTimeBy(15_001)
         runCurrent()
-        assertEquals(10_600L, recorder.times.last())
-        assertEquals(5, pings.sentCount)
+        assertEquals(30_900L, recorder.times.last())
+        assertEquals(6, pings.sentCount)
         pings.stop()
     }
 
@@ -103,16 +107,18 @@ class PingSchedulerTest {
 
     @Test
     fun `the pings stay well under the frame budget`() = runTest {
-        // Pings land at 0, 300, 600, then every 5 s. In any one second there are at most 3.
-        val times = mutableListOf(0L, 300L, 600L)
-        var next = 5_600L
+        // Pings land at 0, 300, 600, 900, then every 15 s. In any one second there are at most 4.
+        val times = mutableListOf(0L, 300L, 600L, 900L)
+        var next = 900L + PingScheduler.INTERVAL_MS
         while (next < 60_000) {
             times += next
             next += PingScheduler.INTERVAL_MS
         }
         val worst = times.maxOf { start -> times.count { it in start until start + 1_000 } }
-        assertTrue(worst <= 3, "worst one-second window had $worst pings")
+        assertTrue(worst <= 4, "worst one-second window had $worst pings")
         assertTrue(worst < PingScheduler.SERVER_FRAME_BUDGET_PER_SECOND, "budget is 30 per second")
-        assertEquals(5_000L, PingScheduler.INTERVAL_MS)
+        assertEquals(4, PingScheduler.BURST_COUNT)
+        assertEquals(300L, PingScheduler.BURST_GAP_MS)
+        assertEquals(15_000L, PingScheduler.INTERVAL_MS)
     }
 }

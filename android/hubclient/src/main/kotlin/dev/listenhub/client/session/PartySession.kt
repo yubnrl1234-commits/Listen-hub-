@@ -638,7 +638,7 @@ public class PartySession(
         memberId = frame.memberId,
         displayName = frame.displayName,
         atMs = frame.atMs,
-        text = frame.text.orEmpty(),
+        text = stripBidiOverrides(frame.text.orEmpty()),
         kind = ChatKind.Plain,
     )
 
@@ -657,7 +657,7 @@ public class PartySession(
                 memberId = frame.memberId,
                 displayName = frame.displayName,
                 atMs = frame.atMs,
-                text = result.text,
+                text = stripBidiOverrides(result.text),
                 kind = ChatKind.Encrypted,
             )
             is ChatCipher.DecryptResult.Failure -> unreadable(
@@ -762,5 +762,17 @@ public class PartySession(
         }
 
         private fun newDeviceId(): String = UUID.randomUUID().toString()
+    }
+}
+
+/** Removes bidirectional override characters from text shown in chat. */
+internal fun stripBidiOverrides(text: String): String {
+    val clean = text.none { it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' }
+    if (clean) return text
+    return buildString(text.length) {
+        for (ch in text) {
+            if (ch in '\u202A'..'\u202E' || ch in '\u2066'..'\u2069') continue
+            append(ch)
+        }
     }
 }

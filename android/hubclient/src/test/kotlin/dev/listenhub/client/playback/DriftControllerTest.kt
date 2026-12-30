@@ -13,7 +13,8 @@ class DriftControllerTest {
         target: Long,
         targetPlaying: Boolean = true,
         now: Long = 0,
-    ): PlaybackAdvice = controller.advise(player, playerPlaying, target, targetPlaying, now)
+        control: DriftController = controller,
+    ): PlaybackAdvice = control.advise(player, playerPlaying, target, targetPlaying, now)
 
     @Test
     fun `no advice inside the dead zone`() {
@@ -23,45 +24,36 @@ class DriftControllerTest {
     }
 
     @Test
-    fun `behind is a 1_03 nudge that lasts until the gap closes`() {
-        val advice = assertIs<PlaybackAdvice.Nudge>(advise(player = 700, target = 1_000))
-        assertEquals(1.03, advice.rate)
-        assertEquals(10_000L, advice.forMs)
+    fun `nudging is off by default so a moderate drift gets no advice`() {
+        assertEquals(PlaybackAdvice.None, advise(player = 700, target = 1_000))
+        assertEquals(PlaybackAdvice.None, advise(player = 1_000, target = 0))
+        assertEquals(PlaybackAdvice.None, advise(player = 0, target = 1_200))
     }
 
     @Test
-    fun `ahead is a 0_97 nudge`() {
-        val advice = assertIs<PlaybackAdvice.Nudge>(advise(player = 1_300, target = 1_000))
-        assertEquals(0.97, advice.rate)
-        assertEquals(10_000L, advice.forMs)
-    }
-
-    @Test
-    fun `a drift of exactly the seek threshold is still a nudge`() {
-        assertIs<PlaybackAdvice.Nudge>(advise(player = 1_000, target = 0))
-    }
-
-    @Test
-    fun `a large drift is a seek`() {
-        val advice = assertIs<PlaybackAdvice.Seek>(advise(player = 0, target = 1_500))
+    fun `a large drift is seeked only after two readings in a row`() {
+        assertEquals(PlaybackAdvice.None, advise(player = 0, target = 1_500, now = 0))
+        val advice = assertIs<PlaybackAdvice.Seek>(advise(player = 0, target = 1_500, now = 100))
         assertEquals(1_500L, advice.positionMs)
     }
 
     @Test
-    fun `hysteresis keeps the nudge a little longer`() {
-        assertIs<PlaybackAdvice.Nudge>(advise(player = 130, target = 0, now = 10_000))
-        // 90 is under the normal dead zone but over the shrunken one.
-        assertIs<PlaybackAdvice.Nudge>(advise(player = 90, target = 0, now = 10_000))
-        assertEquals(PlaybackAdvice.None, advise(player = 70, target = 0, now = 10_000))
-        assertEquals(PlaybackAdvice.None, advise(player = 60, target = 0, now = 10_000))
+    fun `a reading under the seek threshold resets the count`() {
+        assertEquals(PlaybackAdvice.None, advise(player = 0, target = 1_500, now = 0))
+        assertEquals(PlaybackAdvice.None, advise(player = 0, target = 500, now = 100))
+        assertEquals(PlaybackAdvice.None, advise(player = 0, target = 1_500, now = 200))
+        assertIs<PlaybackAdvice.Seek>(advise(player = 0, target = 1_500, now = 300))
     }
 
     @Test
-    fun `a seek is followed by a three second cooldown`() {
-        assertIs<PlaybackAdvice.Seek>(advise(player = 0, target = 2_000, now = 1_000))
+    fun `a seek is followed by a six second cooldown`() {
+        assertEquals(PlaybackAdvice.None, advise(player = 0, target = 2_000, now = 1_000))
+        assertIs<PlaybackAdvice.Seek>(advise(player = 0, target = 2_000, now = 1_010))
+        // Two more readings while the cooldown is active still give no seek.
         assertEquals(PlaybackAdvice.None, advise(player = 0, target = 2_000, now = 2_000))
-        assertEquals(PlaybackAdvice.None, advise(player = 0, target = 2_000, now = 3_999))
-        assertIs<PlaybackAdvice.Seek>(advise(player = 0, target = 2_000, now = 4_000))
+        assertEquals(PlaybackAdvice.None, advise(player = 0, target = 2_000, now = 2_010))
+        assertEquals(PlaybackAdvice.None, advise(player = 0, target = 2_000, now = 7_009))
+        assertIs<PlaybackAdvice.Seek>(advise(player = 0, target = 2_000, now = 7_010))
     }
 
     @Test
@@ -73,12 +65,36 @@ class DriftControllerTest {
     }
 
     @Test
-    fun `the thresholds are the documented constants`() {
+    fun `the default thresholds are the documented constants`() {
         val thresholds = DriftController.Thresholds()
         assertEquals(120L, thresholds.deadZoneMs)
-        assertEquals(1_000L, thresholds.seekMs)
-        assertEquals(3_000L, thresholds.cooldownMs)
+        assertEquals(1_200L, thresholds.seekMs)
+        assertEquals(6_000L, thresholds.cooldownMs)
+        assertEquals(2, thresholds.seekConfirmations)
+        assertEquals(false, thresholds.nudgingEnabled)
         assertEquals(1.03, thresholds.behindRate)
         assertEquals(0.97, thresholds.aheadRate)
+    }
+
+    @Test
+    fun `nudging can be turned on as an option`() {
+        val nudging = DriftController(DriftController.Thresholds(nudgingEnabled = true))
+        val behind = assertIs<PlaybackAdvice.Nudge>(advise(player = 700, target = 1_000, control = nudging))
+        assertEquals(1.03, behind.rate)
+        assertEquals(10_000L, behind.forMs)
+        val ahead = assertIs<PlaybackAdvice.Nudge>(advise(player = 1_300, target = 1_000, control = nudging))
+        assertEquals(0.97, ahead.rate)
+        assertEquals(10_000L, ahead.forMs)
+        assertIs<PlaybackAdvice.Nudge>(advise(player = 1_000, target = 0, control = nudging))
+    }
+
+    @Test
+    fun `hysteresis keeps the nudge a little longer when nudging is on`() {
+        val nudging = DriftController(DriftController.Thresholds(nudgingEnabled = true))
+        assertIs<PlaybackAdvice.Nudge>(advise(player = 130, target = 0, now = 10_000, control = nudging))
+        // 90 is under the normal dead zone but over the shrunken one.
+        assertIs<PlaybackAdvice.Nudge>(advise(player = 90, target = 0, now = 10_000, control = nudging))
+        assertEquals(PlaybackAdvice.None, advise(player = 70, target = 0, now = 10_000, control = nudging))
+        assertEquals(PlaybackAdvice.None, advise(player = 60, target = 0, now = 10_000, control = nudging))
     }
 }
