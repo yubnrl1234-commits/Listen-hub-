@@ -4,6 +4,7 @@
 import { createEngine, type Effect, type Engine, type EngineSnapshot } from "../../engine/index.js";
 import { newCode, normaliseCode } from "../../engine/util.js";
 import { workerConfig } from "./config.js";
+import { applyEffectsToSockets, safeClose } from "./effects.js";
 import { plainResponse, toEngineRequest, toResponse } from "./http.js";
 import { offeredProtocols, tokenOf } from "./ws.js";
 
@@ -28,11 +29,6 @@ function cryptoRandom(): number {
 
 function randomCode(): string {
   return newCode(cryptoRandom);
-}
-
-/** A close reason may carry at most 123 bytes on the wire. */
-function wireReason(reason: string): string {
-  return new TextDecoder().decode(new TextEncoder().encode(reason).slice(0, 123));
 }
 
 /** Snapshot text without chat send times, so chat alone never causes a write. */
@@ -190,11 +186,7 @@ export class PartyRoom {
     }
     for (const [connId, socket] of live) {
       if (!known.includes(connId)) {
-        try {
-          socket.close(1000, "stale");
-        } catch {
-          socket.close(1011);
-        }
+        safeClose(socket, 1000, "stale");
       }
     }
     return effects;
@@ -212,16 +204,7 @@ export class PartyRoom {
   }
 
   private execute(effects: Effect[]): void {
-    for (const effect of effects) {
-      const socket = this.socketFor(effect.connId);
-      if (socket === null) continue;
-      try {
-        if (effect.kind === "send") socket.send(JSON.stringify(effect.frame));
-        else socket.close(effect.code, wireReason(effect.reason));
-      } catch {
-        // A failed write is ignored, as in the reference server.
-      }
-    }
+    applyEffectsToSockets(effects, (connId) => this.socketFor(connId));
   }
 
   private async persistAndArm(): Promise<void> {
@@ -256,11 +239,7 @@ export class PartyRoom {
     if (!this.hasParty) return;
     if (Object.keys(this.engine.snapshot().state.parties).length > 0) return;
     for (const socket of this.state.getWebSockets()) {
-      try {
-        socket.close(1000, "party ended");
-      } catch {
-        socket.close(1011);
-      }
+      safeClose(socket, 1000, "party ended");
     }
     await this.state.storage.deleteAll();
     await this.state.storage.deleteAlarm();

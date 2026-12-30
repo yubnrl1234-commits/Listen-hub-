@@ -80,6 +80,14 @@ settings are `JAM_CHAT_E2EE_ENABLED` (`true`), `JAM_CHAT_PLAINTEXT_ALLOWED`
 (`true`) and `JAM_CHAT_E2EE_MAX_BYTES` (`1280`). See
 [docs/PROTOCOL.md](../../../docs/PROTOCOL.md) §13 for the frame.
 
+## Backpressure and errors
+
+Cloudflare manages backpressure for WebSocket writes in the platform. This
+adapter does not read `bufferedAmount` and does not drop or close slow readers
+itself. Every per-connection send and close is wrapped in try and catch, so a
+failing socket never stops the effects for the other connections. The Node
+adapter has its own slow-reader protection with `WS_MAX_BUFFERED_BYTES`.
+
 ## Capacity and reserve
 
 The worker reads `JAM_MAX_CONNECTIONS`, `JAM_SOFT_RATIO` and `JAM_HARD_RATIO`
