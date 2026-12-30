@@ -92,6 +92,7 @@ default, a negative or zero value is accepted. Values are read once at startup.
 | rate_limit_max_entries | 10000 | any integer | IPs tracked before new creations are refused |
 | request_max_bytes | 16384 | any integer | REST body limit |
 | websocket_max_bytes | 16384 | any integer | incoming message limit |
+| ws_max_buffered_bytes | 524288 | `65536..16777216`; Node adapter only, `WS_MAX_BUFFERED_BYTES` | send buffer cap per connection; `chat` frames over it are dropped, any frame over four times it closes with `1013` `slow consumer` |
 | connection_idle_ms | 900000 (15 min) | any integer | socket read deadline, reset by every frame |
 | allowed_origins | none | comma-separated, exact match, no wildcard | browser `Origin` allowlist |
 | trust_proxy | false | boolean | read the nearest `X-Forwarded-For` hop for per-IP limits |

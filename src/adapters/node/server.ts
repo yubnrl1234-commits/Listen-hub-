@@ -7,7 +7,7 @@ import type { Socket } from "node:net";
 import { pathToFileURL } from "node:url";
 
 import { ConfigError, createEngine, type Effect, type Engine, type EngineConfig } from "../../engine/index.js";
-import { applyEffects } from "./effects.js";
+import { applyEffects, type SlowConsumerCounters } from "./effects.js";
 import { handleHttpRequest } from "./http.js";
 import { createScheduler } from "./scheduler.js";
 import { readConfig } from "./config.js";
@@ -32,6 +32,8 @@ export interface StartServerOptions {
   host?: string;
   /** Receives one line per request and per connect or disconnect. */
   log?: (line: string) => void;
+  /** Overrides the 60 s summary interval, for tests. */
+  summaryIntervalMs?: number;
 }
 
 export interface RunningServer {
@@ -52,7 +54,10 @@ export async function startServer(options: StartServerOptions = {}): Promise<Run
   const log = options.log ?? ((line: string) => console.log(line));
   const sockets = new Set<Socket>();
   const connections = new Map<string, import("ws").WebSocket>();
-  const perform = (effects: Effect[]): void => applyEffects(effects, connections);
+  const counters: SlowConsumerCounters = { droppedChatFrames: 0, closedSlowConnections: 0 };
+  let requestCount = 0;
+  const perform = (effects: Effect[]): void =>
+    applyEffects(effects, connections, { maxBufferedBytes: settings.wsMaxBufferedBytes, counters });
   const scheduler = createScheduler(engine, perform, clock);
   const context = {
     engine,
@@ -63,6 +68,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Run
   };
 
   const server: Server = createServer((req, res) => {
+    requestCount += 1;
     handleHttpRequest(context, req, res).catch(() => {
       if (!res.headersSent) res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
       res.end("server_error\n");
@@ -73,6 +79,14 @@ export async function startServer(options: StartServerOptions = {}): Promise<Run
     socket.on("close", () => sockets.delete(socket));
   });
   const stopWebSocket = attachWebSocket(context, server);
+
+  const summaryTimer = setInterval(() => {
+    log(
+      `request summary: requests=${requestCount} dropped_chat_frames=${counters.droppedChatFrames} ` +
+        `closed_slow_connections=${counters.closedSlowConnections}`,
+    );
+  }, options.summaryIntervalMs ?? 60_000);
+  summaryTimer.unref();
 
   const host = options.host ?? settings.host;
   const port = options.port ?? settings.port;
@@ -90,6 +104,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Run
   async function close(): Promise<void> {
     if (closed) return;
     closed = true;
+    clearInterval(summaryTimer);
     scheduler.stop();
     stopWebSocket();
     const done = new Promise<void>((resolve) => server.close(() => resolve()));

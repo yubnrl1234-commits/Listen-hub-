@@ -47,6 +47,7 @@ are an extension of this repository and use the same `JAM_` prefix.
 | `JAM_RATE_LIMIT_MAX_ENTRIES` | `10000` | IPs tracked by the creation limit |
 | `JAM_REQUEST_MAX_BYTES` | `16384` | REST body limit |
 | `JAM_WEBSOCKET_MAX_BYTES` | `16384` | incoming WebSocket message limit |
+| `WS_MAX_BUFFERED_BYTES` | `524288` | per-connection send buffer cap, `65536..16777216` |
 | `JAM_CONNECTION_IDLE_MS` | `900000` | socket idle timeout |
 | `JAM_ALLOWED_ORIGINS` | none | comma-separated browser origins, exact match |
 | `JAM_PUBLIC_ORIGIN` | none | origin written into invite links |
@@ -68,6 +69,22 @@ Example:
 
 ```sh
 PORT=9000 JAM_ALLOWED_ORIGINS=https://app.example.org JAM_CHAT_MAX_LENGTH=500 npm start
+```
+
+## Slow readers
+
+Each connection has a send buffer. The adapter reads `ws.bufferedAmount` before
+every send. When a `chat` frame would go to a connection whose buffer is
+already over `WS_MAX_BUFFERED_BYTES`, that frame is dropped for that connection
+only. When any frame finds the buffer above four times the cap, the adapter
+closes that connection with code `1013` and reason `slow consumer`. Effects for
+other connections still run.
+
+Every 60 s the process logs one summary line with counts only, no content, ids
+or addresses:
+
+```
+request summary: requests=42 dropped_chat_frames=3 closed_slow_connections=1
 ```
 
 ## Encrypted chat
