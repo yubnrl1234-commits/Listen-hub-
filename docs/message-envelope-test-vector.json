@@ -1,0 +1,505 @@
+{
+  "description": "Fixed answers for docs/MESSAGE_ENVELOPE.md. Plaintexts are encrypted chat plaintexts; \\u0001 is U+0001. Envelopes are U+0001 followed by compact JSON (UTF-8). Member ids are test values only.",
+  "constants": {
+    "maxTextCodePoints": 300,
+    "maxSnippetCodePoints": 80,
+    "maxEditCount": 5,
+    "editWindowMs": 900000,
+    "deleteWindowMs": 3600000,
+    "pendingWindowMs": 10000,
+    "maxCiphertextBytes": 1280,
+    "tagBytes": 16
+  },
+  "ids": {
+    "sender": "m_alice01",
+    "nonce": "oKGio6Slpqeoqaqr",
+    "aliceId": "m_alice01.oKGio6Slpqeoqaqr",
+    "bobSender": "m_bob01",
+    "bobNonce": "sLGys7S1tre4ubq7",
+    "targetId": "m_bob01.sLGys7S1tre4ubq7",
+    "noDot": "m_bob02"
+  },
+  "encodeCases": [
+    {
+      "name": "reply with snippet",
+      "input": {
+        "kind": "reply",
+        "to": "m_bob01.sLGys7S1tre4ubq7",
+        "text": "Thanks, Bob!",
+        "snippet": "Dinner at eight?"
+      },
+      "expectedPlaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"q\":\"Dinner at eight?\",\"x\":\"Thanks, Bob!\"}"
+    },
+    {
+      "name": "reply without snippet",
+      "input": {
+        "kind": "reply",
+        "to": "m_bob01.sLGys7S1tre4ubq7",
+        "text": "No quote here"
+      },
+      "expectedPlaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"No quote here\"}"
+    },
+    {
+      "name": "edit",
+      "input": {
+        "kind": "edit",
+        "to": "m_bob01.sLGys7S1tre4ubq7",
+        "text": "Dinner at nine!",
+        "n": 1
+      },
+      "expectedPlaintext": "\u0001{\"t\":\"edit\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"Dinner at nine!\",\"n\":1}"
+    },
+    {
+      "name": "delete",
+      "input": {
+        "kind": "del",
+        "to": "m_bob01.sLGys7S1tre4ubq7"
+      },
+      "expectedPlaintext": "\u0001{\"t\":\"del\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\"}"
+    },
+    {
+      "name": "maximum ascii lengths",
+      "input": {
+        "kind": "reply",
+        "to": "m_bob01.sLGys7S1tre4ubq7",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "snippet": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "expectedPlaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"q\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"x\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+    },
+    {
+      "name": "emoji snippet cut to 80 code points",
+      "input": {
+        "kind": "reply",
+        "to": "m_bob01.sLGys7S1tre4ubq7",
+        "text": "Nice!",
+        "snippet": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "expectedPlaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"q\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"x\":\"Nice!\"}"
+    },
+    {
+      "name": "reply with 300 emoji code points",
+      "input": {
+        "kind": "reply",
+        "to": "m_bob01.sLGys7S1tre4ubq7",
+        "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "expectedPlaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}"
+    },
+    {
+      "name": "reply drops snippet to fit the ciphertext limit",
+      "input": {
+        "kind": "reply",
+        "to": "m_bob01.sLGys7S1tre4ubq7",
+        "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "snippet": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      },
+      "expectedPlaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}"
+    },
+    {
+      "name": "edit with 300 emoji code points",
+      "input": {
+        "kind": "edit",
+        "to": "m_bob01.sLGys7S1tre4ubq7",
+        "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "n": 1
+      },
+      "expectedPlaintext": "\u0001{\"t\":\"edit\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"n\":1}"
+    },
+    {
+      "name": "reply text with 301 code points rejected",
+      "input": {
+        "kind": "reply",
+        "to": "m_bob01.sLGys7S1tre4ubq7",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "expectedError": true
+    },
+    {
+      "name": "edit text with 301 code points rejected",
+      "input": {
+        "kind": "edit",
+        "to": "m_bob01.sLGys7S1tre4ubq7",
+        "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "n": 1
+      },
+      "expectedError": true
+    },
+    {
+      "name": "edit counter above 5 rejected",
+      "input": {
+        "kind": "edit",
+        "to": "m_bob01.sLGys7S1tre4ubq7",
+        "text": "x",
+        "n": 6
+      },
+      "expectedError": true
+    },
+    {
+      "name": "reply still too long after snippet drop rejected",
+      "input": {
+        "kind": "reply",
+        "to": "m_bob01.sLGys7S1tre4ubq7",
+        "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "snippet": "quoted"
+      },
+      "options": {
+        "maxCiphertextBytes": 1200
+      },
+      "expectedError": true
+    },
+    {
+      "name": "edit too long for the ciphertext limit rejected",
+      "input": {
+        "kind": "edit",
+        "to": "m_bob01.sLGys7S1tre4ubq7",
+        "text": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "n": 1
+      },
+      "options": {
+        "maxCiphertextBytes": 1200
+      },
+      "expectedError": true
+    }
+  ],
+  "parseCases": [
+    {
+      "name": "reply with snippet",
+      "plaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"q\":\"Dinner at eight?\",\"x\":\"Thanks, Bob!\"}",
+      "expected": {
+        "kind": "envelope",
+        "envelope": {
+          "t": "reply",
+          "to": "m_bob01.sLGys7S1tre4ubq7",
+          "q": "Dinner at eight?",
+          "x": "Thanks, Bob!"
+        }
+      }
+    },
+    {
+      "name": "reply without snippet",
+      "plaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"No quote here\"}",
+      "expected": {
+        "kind": "envelope",
+        "envelope": {
+          "t": "reply",
+          "to": "m_bob01.sLGys7S1tre4ubq7",
+          "x": "No quote here"
+        }
+      }
+    },
+    {
+      "name": "edit",
+      "plaintext": "\u0001{\"t\":\"edit\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"Dinner at nine!\",\"n\":1}",
+      "expected": {
+        "kind": "envelope",
+        "envelope": {
+          "t": "edit",
+          "to": "m_bob01.sLGys7S1tre4ubq7",
+          "x": "Dinner at nine!",
+          "n": 1
+        }
+      }
+    },
+    {
+      "name": "delete",
+      "plaintext": "\u0001{\"t\":\"del\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\"}",
+      "expected": {
+        "kind": "envelope",
+        "envelope": {
+          "t": "del",
+          "to": "m_bob01.sLGys7S1tre4ubq7"
+        }
+      }
+    },
+    {
+      "name": "maximum ascii lengths",
+      "plaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"q\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"x\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "expected": {
+        "kind": "envelope",
+        "envelope": {
+          "t": "reply",
+          "to": "m_bob01.sLGys7S1tre4ubq7",
+          "q": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "x": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "name": "emoji snippet cut to 80 code points",
+      "plaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"q\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"x\":\"Nice!\"}",
+      "expected": {
+        "kind": "envelope",
+        "envelope": {
+          "t": "reply",
+          "to": "m_bob01.sLGys7S1tre4ubq7",
+          "q": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+          "x": "Nice!"
+        }
+      }
+    },
+    {
+      "name": "reply with 300 emoji code points",
+      "plaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}",
+      "expected": {
+        "kind": "envelope",
+        "envelope": {
+          "t": "reply",
+          "to": "m_bob01.sLGys7S1tre4ubq7",
+          "x": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        }
+      }
+    },
+    {
+      "name": "edit with 300 emoji code points",
+      "plaintext": "\u0001{\"t\":\"edit\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"n\":1}",
+      "expected": {
+        "kind": "envelope",
+        "envelope": {
+          "t": "edit",
+          "to": "m_bob01.sLGys7S1tre4ubq7",
+          "x": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+          "n": 1
+        }
+      }
+    },
+    {
+      "name": "ordinary message",
+      "plaintext": "Hello, ordinary world!",
+      "expected": {
+        "kind": "plain",
+        "text": "Hello, ordinary world!"
+      }
+    },
+    {
+      "name": "unknown keys ignored",
+      "plaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"hi\",\"extra\":1}",
+      "expected": {
+        "kind": "envelope",
+        "envelope": {
+          "t": "reply",
+          "to": "m_bob01.sLGys7S1tre4ubq7",
+          "x": "hi"
+        }
+      }
+    },
+    {
+      "name": "malformed JSON",
+      "plaintext": "\u0001{\"t\":\"reply\",",
+      "expected": {
+        "kind": "ignored",
+        "reason": "malformed_json"
+      }
+    },
+    {
+      "name": "id without a dot",
+      "plaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob02\",\"x\":\"hi\"}",
+      "expected": {
+        "kind": "ignored",
+        "reason": "invalid_id"
+      }
+    },
+    {
+      "name": "unknown type",
+      "plaintext": "\u0001{\"t\":\"future\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"hi\"}",
+      "expected": {
+        "kind": "ignored",
+        "reason": "unknown_type"
+      }
+    },
+    {
+      "name": "text with 301 code points",
+      "plaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "expected": {
+        "kind": "ignored",
+        "reason": "invalid_text"
+      }
+    },
+    {
+      "name": "snippet with 81 code points",
+      "plaintext": "\u0001{\"t\":\"reply\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"q\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"x\":\"hi\"}",
+      "expected": {
+        "kind": "ignored",
+        "reason": "invalid_snippet"
+      }
+    },
+    {
+      "name": "edit counter 0",
+      "plaintext": "\u0001{\"t\":\"edit\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"hi\",\"n\":0}",
+      "expected": {
+        "kind": "ignored",
+        "reason": "invalid_counter"
+      }
+    },
+    {
+      "name": "plaintext over the tight ciphertext limit",
+      "plaintext": "\u0001{\"t\":\"edit\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"n\":1}",
+      "options": {
+        "maxCiphertextBytes": 1200
+      },
+      "expected": {
+        "kind": "ignored",
+        "reason": "too_long"
+      }
+    }
+  ],
+  "storeCases": [
+    {
+      "name": "wrong-sender edit",
+      "steps": [
+        {
+          "advanceMs": 0,
+          "input": {
+            "plaintext": "Dinner at eight?",
+            "sender": "m_bob01",
+            "nonce": "sLGys7S1tre4ubq7",
+            "atMs": 1000
+          },
+          "expectedDiagnostics": []
+        },
+        {
+          "advanceMs": 1000,
+          "input": {
+            "plaintext": "\u0001{\"t\":\"edit\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"Dinner at nine!\",\"n\":1}",
+            "sender": "m_alice01",
+            "nonce": "AQIDBAUGBwgJCgsM",
+            "atMs": 2000
+          },
+          "expectedDiagnostics": [
+            "forged_sender"
+          ]
+        }
+      ],
+      "expectedMessages": [
+        {
+          "id": "m_bob01.sLGys7S1tre4ubq7",
+          "sender": "m_bob01",
+          "text": "Dinner at eight?",
+          "quote": null,
+          "edited": false,
+          "deleted": false
+        }
+      ]
+    },
+    {
+      "name": "out-of-window edit",
+      "steps": [
+        {
+          "advanceMs": 0,
+          "input": {
+            "plaintext": "Dinner at eight?",
+            "sender": "m_bob01",
+            "nonce": "sLGys7S1tre4ubq7",
+            "atMs": 1000
+          },
+          "expectedDiagnostics": []
+        },
+        {
+          "advanceMs": 1000,
+          "input": {
+            "plaintext": "\u0001{\"t\":\"edit\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"Too late\",\"n\":1}",
+            "sender": "m_bob01",
+            "nonce": "AQIDBAUGBwgJCgsM",
+            "atMs": 901001
+          },
+          "expectedDiagnostics": [
+            "out_of_window"
+          ]
+        }
+      ],
+      "expectedMessages": [
+        {
+          "id": "m_bob01.sLGys7S1tre4ubq7",
+          "sender": "m_bob01",
+          "text": "Dinner at eight?",
+          "quote": null,
+          "edited": false,
+          "deleted": false
+        }
+      ]
+    },
+    {
+      "name": "edit counter not increasing",
+      "steps": [
+        {
+          "advanceMs": 0,
+          "input": {
+            "plaintext": "Dinner at eight?",
+            "sender": "m_bob01",
+            "nonce": "sLGys7S1tre4ubq7",
+            "atMs": 1000
+          },
+          "expectedDiagnostics": []
+        },
+        {
+          "advanceMs": 1000,
+          "input": {
+            "plaintext": "\u0001{\"t\":\"edit\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"First edit\",\"n\":1}",
+            "sender": "m_bob01",
+            "nonce": "AQIDBAUGBwgJCgsM",
+            "atMs": 2000
+          },
+          "expectedDiagnostics": []
+        },
+        {
+          "advanceMs": 1000,
+          "input": {
+            "plaintext": "\u0001{\"t\":\"edit\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"Second same counter\",\"n\":1}",
+            "sender": "m_bob01",
+            "nonce": "CgsMDQ4PEBESExQV",
+            "atMs": 3000
+          },
+          "expectedDiagnostics": [
+            "stale_edit_counter"
+          ]
+        }
+      ],
+      "expectedMessages": [
+        {
+          "id": "m_bob01.sLGys7S1tre4ubq7",
+          "sender": "m_bob01",
+          "text": "First edit",
+          "quote": null,
+          "edited": true,
+          "deleted": false
+        }
+      ]
+    },
+    {
+      "name": "pending edit before its target",
+      "initialClock": 5000,
+      "steps": [
+        {
+          "advanceMs": 0,
+          "input": {
+            "plaintext": "\u0001{\"t\":\"edit\",\"to\":\"m_bob01.sLGys7S1tre4ubq7\",\"x\":\"Pending fix\",\"n\":1}",
+            "sender": "m_bob01",
+            "nonce": "AQIDBAUGBwgJCgsM",
+            "atMs": 5000
+          },
+          "expectedDiagnostics": []
+        },
+        {
+          "advanceMs": 3000,
+          "input": {
+            "plaintext": "Original fixed later",
+            "sender": "m_bob01",
+            "nonce": "sLGys7S1tre4ubq7",
+            "atMs": 5000
+          },
+          "expectedDiagnostics": []
+        }
+      ],
+      "expectedMessages": [
+        {
+          "id": "m_bob01.sLGys7S1tre4ubq7",
+          "sender": "m_bob01",
+          "text": "Pending fix",
+          "quote": null,
+          "edited": true,
+          "deleted": false
+        }
+      ]
+    }
+  ]
+}
