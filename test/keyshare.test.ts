@@ -11,6 +11,7 @@ import {
   encodeHello,
   encodeHelloRequest,
   encodeKey,
+  encodePolicy,
   encodeRefuse,
   formatSafetyCode,
   generateChatNonce,
@@ -66,6 +67,14 @@ interface Vector {
     expectedMessage: string;
   };
   refuse: Record<"privateRoom" | "declined" | "other", { reason: number; expectedMessage: string }>;
+  policy: {
+    encode: { policy: number; policySeq: number; expectedMessage: string };
+    unknownMessageType: { type: number; expectedMessage: string; expected: "ignored" };
+    fromNonHost: { expected: "ignored" };
+    oldPolicySeq: { expected: "ignored" };
+    migrationKeepsPrivate: { expected: "private" };
+    migrationWithoutPolicy: { expected: "ask" };
+  };
   privateMode: {
     hostMemberId: string;
     currentKeyVersion: number;
@@ -238,6 +247,28 @@ describe("keyshare test vectors", () => {
     expect(decodeMessage(Buffer.concat([request, Buffer.from([1, 2])]))).toEqual({
       type: "hello_request",
     });
+  });
+
+  it("encodes and decodes POLICY with 17-byte padding and an unknown message type", () => {
+    const p = vector.policy.encode;
+    const message = encodePolicy(p.policy as 1, p.policySeq);
+    expect(message).toHaveLength(17);
+    expect(b64urlEncode(message)).toBe(p.expectedMessage);
+    expect(decodeMessage(message)).toEqual({ type: "policy", policy: p.policy, policySeq: p.policySeq });
+    // Decoders ignore trailing bytes.
+    const padded = Buffer.concat([message, Buffer.from([7, 7, 7])]);
+    expect(decodeMessage(padded)).toEqual({ type: "policy", policy: p.policy, policySeq: p.policySeq });
+    expect(encodePolicy(2, 65535)[3]).toBe(0xff);
+    expect(encodePolicy(2, 65535)[4]).toBe(0xff);
+
+    // A valid version byte and an unknown type decode as "unknown".
+    const u = vector.policy.unknownMessageType;
+    const unknown = Buffer.from(u.expectedMessage, "base64url");
+    expect(unknown).toHaveLength(17);
+    expect(decodeMessage(unknown)).toEqual({ type: "unknown", messageType: u.type });
+    const nonce = generateKeyShareNonce(() => Buffer.alloc(8, 21));
+    const carrier = parseCarrier(b64urlEncode(nonce), u.expectedMessage);
+    expect(carrier?.message.type).toBe("unknown");
   });
 
   it("evaluates the private-mode HELLO cases", () => {
@@ -692,6 +723,13 @@ class Simulation {
     this.pump();
   }
 
+  setPolicy(id: string, policy: "auto" | "ask" | "private"): void {
+    const member = this.members.get(id);
+    if (member === undefined) return;
+    this.capture(id, member.session.setPolicy(policy));
+    this.pump();
+  }
+
   eventsFor(id: string): KeyShareEvent[] {
     return this.eventLog.filter((entry) => entry.memberId === id).map((entry) => entry.event);
   }
@@ -972,7 +1010,8 @@ describe("keyshare lifecycle simulation", () => {
     expect(alice.decryptChat("m_host", before.nonce, before.ct)).toBe("before kick");
 
     sim.removeMember("m_bob");
-    sim.runFor(1000, 50);
+    // The rekey frame waits for the 3-per-5-s cap (the POLICY frame uses a slot).
+    sim.runFor(3500, 50);
     expect(host.currentKeyVersion()).toBe(2);
     expect(alice.currentKeyVersion()).toBe(2);
     expect(bob.currentKeyVersion()).toBe(1);
@@ -995,7 +1034,7 @@ describe("keyshare lifecycle simulation", () => {
     expect([alice.currentKeyVersion(), bob.currentKeyVersion()]).toEqual([1, 1]);
 
     sim.removeMember("m_host");
-    sim.runFor(1500, 50);
+    sim.runFor(4000, 50);
     expect(alice.isHost()).toBe(true);
     expect(alice.currentKeyVersion()).toBe(2);
     expect(bob.currentKeyVersion()).toBe(2);
@@ -1104,9 +1143,9 @@ describe("keyshare lifecycle simulation", () => {
     sim.runFor(2000, 50);
     expect(alice.currentKeyVersion()).toBe(1);
 
-    // First removal bumps to version 2.
+    // First removal bumps to version 2 (the frame waits for the key-sharing cap).
     sim.removeMember("m_bob");
-    sim.runFor(1000, 50);
+    sim.runFor(3500, 50);
     expect(alice.currentKeyVersion()).toBe(2);
     const keyV2 = sim.relayLog.find(
       (e) => e.from === "m_host" && e.type === "key" && e.version === 2,
@@ -1169,7 +1208,7 @@ describe("keyshare lifecycle simulation", () => {
     const sim = new Simulation({ burst: 1, refillPerSecond: 0.5 });
     const host = sim.addMember("m_host", { createKey: true });
     const joiner = sim.addMember("m_joiner");
-    sim.runFor(5000, 100);
+    sim.runFor(15000, 100);
     expect(joiner.holdsKey()).toBe(true);
     expect(joiner.currentSafetyCode()?.code).toBe(host.currentSafetyCode()?.code);
     expect(sim.errorsLog.some((e) => e.error === "chat_rate_limited")).toBe(true);
@@ -1340,7 +1379,7 @@ describe("keyshare lifecycle simulation", () => {
   });
 
   it("ASK mode asks the application, batches allowed members, and denies with REFUSE reason 2", () => {
-    const sim = new Simulation({ timing: { askTimeoutMs: 5000 } });
+    const sim = new Simulation({ timing: { askTimeoutMs: 8000 } });
     const host = sim.addMember("m_host", { createKey: true, policy: "ask" });
     const allowed = sim.addMember("m_allowed");
     const denied = sim.addMember("m_denied");
@@ -1356,7 +1395,8 @@ describe("keyshare lifecycle simulation", () => {
 
     sim.allow("m_host", "m_allowed");
     sim.deny("m_host", "m_denied");
-    sim.runFor(1500, 50);
+    // REFUSE and POLICY take slots in the 3-per-5-s window; the KEY goes at 5 s.
+    sim.runFor(5100, 50);
     expect(allowed.holdsKey()).toBe(true);
     expect(allowed.currentKeyVersion()).toBe(1);
     expect(denied.holdsKey()).toBe(false);
@@ -1408,6 +1448,171 @@ describe("keyshare lifecycle simulation", () => {
     expect(host.currentKeyVersion()).toBe(255);
     expect(hostSim.eventsFor("m_host").some((e) => e.type === "KeyVersionLimit")).toBe(true);
     expect(other.currentKeyVersion()).toBe(255);
+  });
+
+  it("carries PRIVATE policy to the new host and announces it", () => {
+    const sim = new Simulation();
+    const host = sim.addMember("m_host", {
+      initialKey: TEST_KEY,
+      initialKeyVersion: 1,
+      policy: "private",
+    });
+    sim.addMember("m_alice", { initialKey: TEST_KEY });
+    sim.addMember("m_bob", { initialKey: TEST_KEY });
+    sim.runFor(1000, 50);
+    const alice = sim.members.get("m_alice")!.session;
+    const bob = sim.members.get("m_bob")!.session;
+    expect(host.policyName()).toBe("private");
+    expect(alice.roomPolicy()).toBe(vector.policy.migrationKeepsPrivate.expected);
+    expect(bob.roomPolicy()).toBe(vector.policy.migrationKeepsPrivate.expected);
+    expect(
+      sim.eventsFor("m_alice").some((e) => e.type === "PolicyChanged" && e.policy === "private"),
+    ).toBe(true);
+
+    sim.removeMember("m_host", "m_alice");
+    sim.runFor(4500, 100);
+    expect(alice.isHost()).toBe(true);
+    expect(alice.policyName()).toBe(vector.policy.migrationKeepsPrivate.expected);
+    expect(alice.roomPolicy()).toBe("private");
+    expect(bob.roomPolicy()).toBe("private");
+    expect(sim.eventsFor("m_alice").some((e) => e.type === "PolicyDefaulted")).toBe(false);
+    expect(sim.relayLog.some((e) => e.from === "m_alice" && e.type === "policy")).toBe(true);
+    // The migrated private host still rekeys admitted members.
+    expect(bob.currentKeyVersion()).toBe(2);
+    expect(bob.currentSafetyCode()?.code).toBe(alice.currentSafetyCode()?.code);
+
+    // A code-only joiner is still refused in the migrated private room.
+    const codeOnly = sim.addMember("m_codeonly");
+    sim.runFor(3500, 100);
+    expect(codeOnly.holdsKey()).toBe(false);
+    expect(
+      sim.eventsFor("m_codeonly").some((e) => e.type === "KeyRefused" && e.reasonCode === 1),
+    ).toBe(true);
+  });
+
+  it("defaults an unknown-policy migration to ASK and emits PolicyDefaulted", () => {
+    const sim = new Simulation();
+    // The old host has no key, so it never sends KEY or POLICY.
+    sim.addMember("m_host");
+    const holder = sim.addMember("m_holder", {
+      initialKey: TEST_KEY,
+      initialKeyVersion: 1,
+    });
+    sim.runFor(100, 50);
+    expect(holder.roomPolicy()).toBeNull();
+
+    sim.removeMember("m_host", "m_holder");
+    sim.runFor(100, 50);
+    expect(holder.isHost()).toBe(true);
+    expect(holder.policyName()).toBe(vector.policy.migrationWithoutPolicy.expected);
+    expect(holder.roomPolicy()).toBe("ask");
+    expect(sim.eventsFor("m_holder").some((e) => e.type === "PolicyDefaulted")).toBe(true);
+    expect(sim.relayLog.some((e) => e.from === "m_holder" && e.type === "policy")).toBe(true);
+
+    sim.addMember("m_joiner");
+    sim.runFor(200, 50);
+    expect(
+      sim
+        .eventsFor("m_holder")
+        .some((e) => e.type === "KeyRequested" && e.memberId === "m_joiner"),
+    ).toBe(true);
+  });
+
+  it("ignores POLICY from a non-host and an older policySeq", () => {
+    const sim = new Simulation();
+    const host = sim.addMember("m_host", { createKey: true });
+    const alice = sim.addMember("m_alice");
+    sim.runFor(1000, 50);
+    expect(host.policySeq()).toBe(1);
+    expect(alice.policySeq()).toBe(1);
+    expect(alice.roomPolicy()).toBe("auto");
+
+    const frame = (policy: 0 | 1 | 2, policySeq: number, nonceByte: number) => ({
+      nonce: b64urlEncode(Buffer.concat([Buffer.from(KEY_SHARE_MAGIC), Buffer.alloc(8, nonceByte)])),
+      ct: b64urlEncode(encodePolicy(policy, policySeq)),
+    });
+
+    // A non-host POLICY is ignored (vector expected: ignored).
+    expect(vector.policy.fromNonHost.expected).toBe("ignored");
+    const fromAlice = frame(2, 99, 31);
+    const ignoredNonHost = host.receiveFrame("m_alice", fromAlice.nonce, fromAlice.ct);
+    expect(ignoredNonHost.handled).toBe(true);
+    expect(ignoredNonHost.outputs.events).toEqual([]);
+    expect(host.roomPolicy()).toBe("auto");
+    expect(host.policySeq()).toBe(1);
+
+    // A policySeq that is not newer is ignored (vector expected: ignored).
+    expect(vector.policy.oldPolicySeq.expected).toBe("ignored");
+    for (const oldSeq of [1, 0]) {
+      const old = frame(2, oldSeq, 32 + oldSeq);
+      const result = alice.receiveFrame("m_host", old.nonce, old.ct);
+      expect(result.handled).toBe(true);
+      expect(result.outputs.events).toEqual([]);
+      expect(alice.roomPolicy()).toBe("auto");
+      expect(alice.policySeq()).toBe(1);
+    }
+
+    // A newer policySeq from the current host is accepted.
+    const fresh = frame(2, 2, 41);
+    const accepted = alice.receiveFrame("m_host", fresh.nonce, fresh.ct);
+    expect(accepted.handled).toBe(true);
+    expect(accepted.outputs.events).toEqual([{ type: "PolicyChanged", policy: "private" }]);
+    expect(alice.roomPolicy()).toBe("private");
+    expect(alice.policySeq()).toBe(2);
+    const stale = frame(1, 1, 42);
+    expect(alice.receiveFrame("m_host", stale.nonce, stale.ct).outputs.events).toEqual([]);
+    expect(alice.roomPolicy()).toBe("private");
+    expect(host.roomPolicy()).toBe("auto");
+  });
+
+  it("consumes and ignores an unknown message type instead of treating it as chat", () => {
+    const sim = new Simulation();
+    sim.addMember("m_host", { createKey: true });
+    const alice = sim.addMember("m_alice");
+    sim.runFor(1000, 50);
+    const u = vector.policy.unknownMessageType;
+    expect(u.expected).toBe("ignored");
+    const nonce = b64urlEncode(
+      Buffer.concat([Buffer.from(KEY_SHARE_MAGIC), Buffer.alloc(8, 51)]),
+    );
+    const result = alice.receiveFrame("m_host", nonce, u.expectedMessage);
+    expect(result.handled).toBe(true);
+    expect(result.outputs.frames).toEqual([]);
+    expect(result.outputs.events).toEqual([]);
+    // It is not tried as chat ciphertext.
+    expect(alice.decryptChat("m_host", nonce, u.expectedMessage)).toBeNull();
+  });
+
+  it("skips the batch POLICY when the cap would be exceeded and sends a policy change later", () => {
+    const sim = new Simulation();
+    const host = sim.addMember("m_host", { createKey: true });
+    sim.addMember("m_j1");
+    sim.runFor(600, 50);
+    expect(sim.relayLog.filter((e) => e.from === "m_host").map((e) => e.type)).toEqual([
+      "hello",
+      "key",
+      "policy",
+    ]);
+
+    const j2 = sim.addMember("m_j2");
+    sim.runFor(600, 50);
+    // The batch KEY is queued, but its (c) POLICY is skipped: the cap is full.
+    expect(sim.relayLog.filter((e) => e.from === "m_host").length).toBe(3);
+    expect(j2.holdsKey()).toBe(false);
+
+    // (a) A manual change still goes out once the cap allows (seq 2).
+    sim.setPolicy("m_host", "private");
+    sim.runFor(5000, 50);
+    expect(j2.holdsKey()).toBe(true);
+    expect(j2.roomPolicy()).toBe("private");
+    expect(sim.members.get("m_j1")!.session.roomPolicy()).toBe("private");
+    const policyFrames = sim.relayLog.filter(
+      (e) => e.from === "m_host" && e.type === "policy",
+    );
+    expect(policyFrames).toHaveLength(2);
+    const last = decodeMessage(b64urlDecode(policyFrames[1].ct)!);
+    expect(last).toEqual({ type: "policy", policy: 2, policySeq: 2 });
+    expect(host.roomPolicy()).toBe("private");
   });
 });
 
@@ -1618,6 +1823,24 @@ describe("keyshare over the real Node hub", () => {
         sessions.host.currentSafetyCode()?.code,
       );
 
+      // The batch POLICY frame tells the joiners the host mode (auto).
+      await waitFor(
+        () =>
+          sessions.second.roomPolicy() === "auto" && sessions.third.roomPolicy() === "auto",
+        3000,
+      );
+      // A host policy change travels over the hub and emits PolicyChanged.
+      const policyChanged = sessions.host.setPolicy("private");
+      sendOutputs("host", policyChanged);
+      // POLICY (a) waits for the 3-per-5-s key-sharing cap to free a slot.
+      await waitFor(
+        () =>
+          sessions.second.roomPolicy() === "private" &&
+          sessions.third.roomPolicy() === "private",
+        8000,
+      );
+      expect(sessions.host.policyName()).toBe("private");
+
       // Give the hub a moment to echo every key-sharing frame.
       await new Promise((resolve) => setTimeout(resolve, 300));
 
@@ -1631,6 +1854,29 @@ describe("keyshare over the real Node hub", () => {
           expect(match, `frame ${sent.nonce} should reach ${to} unchanged`).toBeDefined();
         }
       }
+
+      // The relayed POLICY frames reached all three members unchanged.
+      const relayedPolicy = receivedKeyFrames.find((r) => {
+        const parsed = parseCarrier(r.nonce, r.ct);
+        return parsed?.message.type === "policy";
+      });
+      expect(relayedPolicy).toBeDefined();
+
+      // An unknown message type over the real hub is consumed, not shown as chat.
+      const unknownNonce = b64urlEncode(
+        Buffer.concat([Buffer.from(KEY_SHARE_MAGIC), Buffer.alloc(8, 77)]),
+      );
+      conns.host.ws.send(
+        JSON.stringify({
+          type: "chat",
+          enc: 1,
+          nonce: unknownNonce,
+          ct: vector.policy.unknownMessageType.expectedMessage,
+        }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(chatFrames.some((f) => f.nonce === unknownNonce)).toBe(false);
+      expect(errorFrames).toEqual([]);
 
       // Ordinary encrypted chat decrypts for all three.
       const message = sessions.second.encryptChat("hello over the real hub");

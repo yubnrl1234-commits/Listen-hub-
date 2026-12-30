@@ -14,6 +14,13 @@ export const TYPE_HELLO = 1;
 export const TYPE_KEY = 2;
 export const TYPE_HELLO_REQUEST = 3;
 export const TYPE_REFUSE = 4;
+export const TYPE_POLICY = 5;
+
+/** POLICY policy byte values. */
+export const POLICY_AUTO = 0;
+export const POLICY_ASK = 1;
+export const POLICY_PRIVATE = 2;
+export type PolicyCode = 0 | 1 | 2;
 
 /** REFUSE reason byte values. */
 export const REFUSE_PRIVATE_ROOM = 1;
@@ -33,6 +40,10 @@ export const KEY_ENTRY_FIXED_BYTES = 1 + NONCE_BYTES + WRAPPED_BYTES;
 export const HELLO_REQUEST_BYTES = 17;
 /** REFUSE is 3 bytes, padded with 14 zero bytes to meet the 17-byte chat minimum. */
 export const REFUSE_BYTES = 17;
+/** POLICY is 5 bytes, padded with 12 zero bytes to meet the 17-byte chat minimum. */
+export const POLICY_BYTES = 17;
+/** Highest policySeq value (uint16). */
+export const MAX_POLICY_SEQ = 65535;
 
 export interface HelloMessage {
   type: "hello";
@@ -51,6 +62,18 @@ export interface RefuseMessage {
   reason: RefuseReasonCode;
 }
 
+export interface PolicyMessage {
+  type: "policy";
+  policy: PolicyCode;
+  policySeq: number;
+}
+
+/** A version 1 message with a type this client does not know. Consume and ignore. */
+export interface UnknownMessage {
+  type: "unknown";
+  messageType: number;
+}
+
 export interface KeyEntry {
   recipientMemberId: string;
   nonce: Buffer;
@@ -64,7 +87,13 @@ export interface KeyMessage {
   entries: KeyEntry[];
 }
 
-export type KeyShareMessage = HelloMessage | KeyMessage | HelloRequestMessage | RefuseMessage;
+export type KeyShareMessage =
+  | HelloMessage
+  | KeyMessage
+  | HelloRequestMessage
+  | RefuseMessage
+  | PolicyMessage
+  | UnknownMessage;
 
 export interface ChatCarrier {
   nonce: string;
@@ -101,6 +130,21 @@ export function encodeRefuse(reason: RefuseReasonCode): Buffer {
   out[0] = PROTOCOL_VERSION;
   out[1] = TYPE_REFUSE;
   out[2] = reason;
+  return out;
+}
+
+export function encodePolicy(policy: PolicyCode, policySeq: number): Buffer {
+  if (policy !== POLICY_AUTO && policy !== POLICY_ASK && policy !== POLICY_PRIVATE) {
+    throw new Error("bad policy");
+  }
+  if (!Number.isInteger(policySeq) || policySeq < 0 || policySeq > MAX_POLICY_SEQ) {
+    throw new Error("bad policy sequence");
+  }
+  const out = Buffer.alloc(POLICY_BYTES);
+  out[0] = PROTOCOL_VERSION;
+  out[1] = TYPE_POLICY;
+  out[2] = policy;
+  out.writeUInt16BE(policySeq, 3);
   return out;
 }
 
@@ -176,6 +220,17 @@ export function decodeMessage(bytes: Uint8Array): KeyShareMessage | null {
     }
     return { type: "refuse", reason };
   }
+  if (type === TYPE_POLICY) {
+    // [0] version, [1] type, [2] policy, [3..4] policySeq (uint16 BE),
+    // [5..16] zero padding. Decoders ignore trailing bytes after offset 4.
+    if (buf.length < 5) return null;
+    const policy = buf[2];
+    if (policy !== POLICY_AUTO && policy !== POLICY_ASK && policy !== POLICY_PRIVATE) {
+      return null;
+    }
+    const policySeq = buf.readUInt16BE(3);
+    return { type: "policy", policy, policySeq };
+  }
   if (type === TYPE_KEY) {
     if (buf.length < KEY_HEADER_BYTES) return null;
     const keyVersion = buf[2];
@@ -218,13 +273,17 @@ export function decodeMessage(bytes: Uint8Array): KeyShareMessage | null {
       entries,
     };
   }
-  return null;
+  // A valid version byte with an unknown type is consumed and ignored by the
+  // receiver. It is never shown as chat and never tried as chat ciphertext.
+  return { type: "unknown", messageType: type };
 }
 
 export function encodeMessage(message: KeyShareMessage): Buffer {
   if (message.type === "hello") return encodeHello(message);
   if (message.type === "hello_request") return encodeHelloRequest();
   if (message.type === "refuse") return encodeRefuse(message.reason);
+  if (message.type === "policy") return encodePolicy(message.policy, message.policySeq);
+  if (message.type === "unknown") throw new Error("cannot encode unknown message type");
   return encodeKey(message);
 }
 

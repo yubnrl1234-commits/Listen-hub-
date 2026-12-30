@@ -24,12 +24,18 @@ import {
   encodeMessage,
   entryByteLength,
   KEY_HEADER_BYTES,
+  MAX_POLICY_SEQ,
   parseCarrier,
+  POLICY_ASK,
+  POLICY_AUTO,
+  POLICY_PRIVATE,
   REFUSE_DECLINED,
   REFUSE_OTHER,
   REFUSE_PRIVATE_ROOM,
   type KeyMessage,
   type KeyShareMessage,
+  type PolicyCode,
+  type PolicyMessage,
   type RefuseReasonCode,
 } from "./wire.js";
 
@@ -144,6 +150,18 @@ export function refuseReasonName(reason: RefuseReasonCode): RefuseReasonName {
   return "other";
 }
 
+function policyToCode(policy: DistributionPolicy): PolicyCode {
+  if (policy === "ask") return POLICY_ASK;
+  if (policy === "private") return POLICY_PRIVATE;
+  return POLICY_AUTO;
+}
+
+function policyFromCode(code: PolicyCode): DistributionPolicy {
+  if (code === POLICY_ASK) return "ask";
+  if (code === POLICY_PRIVATE) return "private";
+  return "auto";
+}
+
 export type KeyShareEvent =
   | { type: "KeyNeeded" }
   | { type: "KeyReceived"; version: number }
@@ -159,7 +177,10 @@ export type KeyShareEvent =
   | { type: "KeyRequested"; memberId: string; displayName: string }
   | { type: "KeyTooLong"; memberId: string }
   | { type: "ServerLimitTooLow" }
-  | { type: "KeyVersionLimit" };
+  | { type: "KeyVersionLimit" }
+  | { type: "PolicyChanged"; policy: DistributionPolicy }
+  | { type: "PolicyDefaulted" }
+  | { type: "PolicySeqLimit" };
 
 export interface KeyChange {
   version: number;
@@ -243,6 +264,11 @@ export class KeyShareSession {
   private maxFrameBytes: number;
 
   private policy: DistributionPolicy;
+  /** Last accepted room policy from the current host, or null when none was seen. */
+  private roomPolicyValue: DistributionPolicy | null = null;
+  /** Highest policySeq seen or sent. Capped at MAX_POLICY_SEQ (65535). */
+  private policyCounter = 0;
+  private policySeqLimitReported = false;
   private createKeyOnStart: boolean;
 
   private ephemeral: KeyPair;
@@ -364,6 +390,16 @@ export class KeyShareSession {
     return this.policy;
   }
 
+  /** Read-only room policy learned from the current host, or null when none was seen. */
+  roomPolicy(): DistributionPolicy | null {
+    return this.roomPolicyValue;
+  }
+
+  /** Highest policySeq seen or sent. */
+  policySeq(): number {
+    return this.policyCounter;
+  }
+
   // ---------------------------------------------------------------------------
   // Lifecycle inputs
 
@@ -373,6 +409,12 @@ export class KeyShareSession {
     if (this.started) return outputs;
     this.started = true;
     this.installRoster(members);
+    if (this.isHost()) {
+      // The initial host starts its policy serial at 1 so (c) announcements
+      // are newer than the receivers' initial value 0.
+      if (this.policyCounter === 0) this.policyCounter = 1;
+      if (this.roomPolicyValue === null) this.roomPolicyValue = this.policy;
+    }
     const now = this.now();
 
     if (this.keys.length === 0 && this.createKeyOnStart) {
@@ -427,6 +469,7 @@ export class KeyShareSession {
       // A new host change replaces any older migration ladder.
       this.ladders = this.ladders.filter((entry) => entry.kind !== "migration");
       if (newHost === this.memberId) {
+        this.migratePolicyAsHost(outputs);
         this.enqueueHelloRequest();
         if (this.holdsKey()) this.requestRekey(now);
       } else if (this.holdsKey()) {
@@ -505,6 +548,8 @@ export class KeyShareSession {
       if (targets.length > 0) {
         const current = this.keys[0];
         this.sendKeyForRecipients(targets, current.version < 1 ? 1 : current.version, current.key);
+        // (c) Tell the batch the current mode, right after the KEY frames.
+        this.queueBatchPolicy(now);
       }
     }
 
@@ -576,6 +621,10 @@ export class KeyShareSession {
       this.handleHelloRequest(fromMemberId, now);
     } else if (message.type === "refuse") {
       this.handleRefuse(message.reason, outputs);
+    } else if (message.type === "policy") {
+      this.handlePolicy(fromMemberId, message, outputs);
+    } else if (message.type === "unknown") {
+      // Valid version byte with an unknown type: consumed and ignored.
     } else {
       handled = this.handleKey(fromMemberId, message, now, outputs);
     }
@@ -631,10 +680,20 @@ export class KeyShareSession {
     return outputs;
   }
 
-  /** Host policy change. */
+  /** Host policy change. The current host sends POLICY with policySeq + 1. */
   setPolicy(policy: DistributionPolicy): Outputs {
+    const outputs = emptyOutputs();
+    if (this.stopped) return outputs;
+    if (!this.isHost()) {
+      // Only the host announces. A later host migration adopts roomPolicy.
+      this.policy = policy;
+      return outputs;
+    }
+    if (this.policy === policy) return outputs;
     this.policy = policy;
-    return emptyOutputs();
+    this.announcePolicy(outputs);
+    this.flush(this.now(), outputs);
+    return outputs;
   }
 
   /** K1 compatibility wrapper: true maps to "private", false to "auto". */
@@ -688,6 +747,8 @@ export class KeyShareSession {
     this.ladders = [];
     this.pendingRekey = null;
     this.refusedSentAt.clear();
+    this.roomPolicyValue = null;
+    this.policyCounter = 0;
     this.seenKeyShareNonces.clear();
     this.seenChatNonces.clear();
     this.lastAttempt = null;
@@ -899,12 +960,72 @@ export class KeyShareSession {
     if (last !== undefined && now - last < this.timing.refuseCooldownMs) return;
     this.refusedSentAt.set(memberId, now);
     this.enqueue({ type: "refuse", reason });
+    // (c) Tell the refused member the current mode, right after REFUSE.
+    this.queueBatchPolicy(now);
     outputs.events.push({
       type: "KeyRefused",
       memberId,
       reason: refuseReasonName(reason),
       reasonCode: reason,
     });
+  }
+
+  /** Announce the local policy as the current host: policySeq + 1 and POLICY. */
+  private announcePolicy(outputs: Outputs): void {
+    this.roomPolicyValue = this.policy;
+    outputs.events.push({ type: "PolicyChanged", policy: this.policy });
+    if (this.policyCounter >= MAX_POLICY_SEQ) {
+      if (!this.policySeqLimitReported) {
+        this.policySeqLimitReported = true;
+        outputs.events.push({ type: "PolicySeqLimit" });
+      }
+      return;
+    }
+    this.policyCounter += 1;
+    this.enqueue({
+      type: "policy",
+      policy: policyToCode(this.policy),
+      policySeq: this.policyCounter,
+    });
+  }
+
+  /** Migration rule: adopt the last roomPolicy, or default to ASK when none was seen. */
+  private migratePolicyAsHost(outputs: Outputs): void {
+    // Members whose current-key proof this member saw are admitted to a
+    // private or ask room, so a rekey from the new host still reaches them.
+    for (const [id, known] of this.knownKeys) {
+      if (known.verified) this.admitted.add(id);
+    }
+    if (this.roomPolicyValue !== null) {
+      this.policy = this.roomPolicyValue;
+    } else {
+      this.policy = "ask";
+      outputs.events.push({ type: "PolicyDefaulted" });
+    }
+    this.announcePolicy(outputs);
+  }
+
+  /** (c) One POLICY after a KEY or REFUSE answer, unless the 3-per-5-s cap would be exceeded. */
+  private queueBatchPolicy(now: number): void {
+    if (!this.isHost()) return;
+    this.pruneSentTimes(now);
+    if (this.keySentTimes.length + this.outbox.length + 1 > this.timing.rateMaxFrames) {
+      return;
+    }
+    this.enqueue({
+      type: "policy",
+      policy: policyToCode(this.policy),
+      policySeq: this.policyCounter,
+    });
+  }
+
+  /** Accept POLICY only from the current host and only when policySeq is newer. */
+  private handlePolicy(senderId: string, message: PolicyMessage, outputs: Outputs): void {
+    if (senderId !== this.hostId) return;
+    if (message.policySeq <= this.policyCounter) return;
+    this.policyCounter = message.policySeq;
+    this.roomPolicyValue = policyFromCode(message.policy);
+    outputs.events.push({ type: "PolicyChanged", policy: this.roomPolicyValue });
   }
 
   private handleHello(

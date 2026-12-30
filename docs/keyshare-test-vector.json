@@ -62,6 +62,18 @@
     "declined": { "reason": 2, "expectedMessage": "AQQCAAAAAAAAAAAAAAAAAAA" },
     "other": { "reason": 3, "expectedMessage": "AQQDAAAAAAAAAAAAAAAAAAA" }
   },
+  "policy": {
+    "encode": { "policy": 1, "policySeq": 7, "expectedMessage": "AQUBAAcAAAAAAAAAAAAAAAA" },
+    "unknownMessageType": {
+      "type": 9,
+      "expectedMessage": "AQkAAAAAAAAAAAAAAAAAAAA",
+      "expected": "ignored"
+    },
+    "fromNonHost": { "expected": "ignored" },
+    "oldPolicySeq": { "expected": "ignored" },
+    "migrationKeepsPrivate": { "expected": "private" },
+    "migrationWithoutPolicy": { "expected": "ask" }
+  },
   "privateMode": {
     "hostMemberId": "m_host01",
     "currentKeyVersion": 2,

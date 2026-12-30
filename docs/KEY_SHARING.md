@@ -6,7 +6,8 @@ sharing needs no server change and no extra server state.
 
 A member with only the 6-character room code gets the room key from the host
 inside ordinary encrypted chat frames. Every frame is still broadcast by the
-hub to every connected member.
+hub to every connected member. The host's distribution policy (AUTO, ASK,
+PRIVATE) travels in a POLICY message so a new host keeps it across host changes.
 
 ## 1. Carrier
 
@@ -54,13 +55,23 @@ bytes are the protocol version (`1`) and the message type.
 | 2 | KEY | header then entries (below) | 69 + entries |
 | 3 | HELLO_REQUEST | `[0]` version=1, `[1]` type=3, `[2..16]` zero padding | 17 |
 | 4 | REFUSE | `[0]` version=1, `[1]` type=4, `[2]` reason, `[3..16]` zero padding | 17 |
+| 5 | POLICY | `[0]` version=1, `[1]` type=5, `[2]` policy, `[3..4]` policySeq (uint16 BE), `[5..16]` zero padding | 17 |
 
-HELLO_REQUEST is 2 bytes in meaning and REFUSE is 3 bytes in meaning. Both are
+HELLO_REQUEST is 2 bytes in meaning, REFUSE is 3 and POLICY is 5. All are
 padded with zero bytes to the 17-byte hub minimum. Decoders ignore trailing
 bytes after the last defined field.
 
 REFUSE reason bytes: `1` = private room, invite link required; `2` = host
 declined; `3` = other.
+
+POLICY policy bytes: `0` = AUTO, `1` = ASK, `2` = PRIVATE. `policySeq` is an
+unsigned 16-bit integer (0..65535), big-endian.
+
+**Unknown message types (forward compatibility).** A frame with the carrier
+magic, a valid version byte `1` and a type byte this client does not know is
+consumed and ignored: not shown as chat and not tried as chat ciphertext.
+Older clients that do not know type 5 will show a POLICY frame as an unreadable
+chat row until they are updated.
 
 ### HELLO
 
@@ -145,7 +156,8 @@ Every timing constant lives in one options object (`timing` on the session,
 | carrier magic | bytes `4C 48 4B 53` ("LHKS") |
 | carrier nonce | 12 bytes = magic (4) + random (8) |
 | public key / proof / room key | 65 / 32 / 32 bytes |
-| HELLO / HELLO_REQUEST / REFUSE / KEY header | 100 / 17 / 17 / 69 bytes |
+| HELLO / HELLO_REQUEST / REFUSE / POLICY / KEY header | 100 / 17 / 17 / 17 / 69 bytes |
+| max `policySeq` | 65535 (uint16; no wrap) |
 | entry fixed overhead | 61 bytes + member id UTF-8 length |
 | default `maxFrameBytes` | 1280 (`chat_e2ee_max_bytes`) |
 | server frame floor | 256 bytes |
@@ -189,6 +201,37 @@ After a rekey in PRIVATE mode the host application must show a new link.
 
 A returning member keeps the same member id (rejoin token) and therefore stays
 admitted. A kicked or removed id that comes back is not admitted.
+
+The policy value only decides what the host does with HELLO. PRIVATE and ASK
+behave as above.
+
+### POLICY message and migration
+
+Only the current host (per the roster) sends POLICY, with the policySeq value:
+
+- (a) whenever its policy changes: policySeq + 1;
+- (b) when it becomes host: it first adopts the latest accepted `roomPolicy`
+  (see migration below), then sends POLICY with policySeq + 1;
+- (c) once per HELLO batch it answers, right after the KEY or REFUSE frame, so
+  late joiners learn the mode. It carries the current policySeq and counts
+  against the 3-per-5-s key-sharing cap and the shared bucket. If the cap
+  would be exceeded, (c) is skipped; (a) and (b) take priority.
+
+`policySeq` is capped at 65535. Then the host stops incrementing and emits
+`PolicySeqLimit`.
+
+A receiver accepts POLICY only when the server-stamped sender is the current
+host in the roster and `policySeq` is newer than the last accepted one. An
+accepted POLICY updates a read-only `roomPolicy` value on the member and emits
+`PolicyChanged(policy)`. POLICY from a non-host or with an old `policySeq` is
+ignored.
+
+Migration rule: a member who becomes host initializes its own policy from the
+last accepted `roomPolicy`. If it has never seen a POLICY, it defaults to ASK
+(not AUTO) and emits `PolicyDefaulted` so the UI can tell the user. A host who
+changes the policy by hand starts a new `policySeq` above the highest one seen.
+Current-key verified members already known to the new host are admitted, so a
+PRIVATE or ASK rekey from the new host still reaches them.
 
 ## 7. REFUSE and retries
 
@@ -253,8 +296,10 @@ second. Both are constructor options (`timing.tokenBurst`,
 3. The host verifies the proof against its CURRENT key only and admits the
    joiner. A proof that fails (wrong or older key) is refused in PRIVATE mode
    (reason 1), or offered for approval in ASK mode.
-4. The host sends the current key and version in a KEY batch. The joiner
-   installs it, learns the version and emits `KeyReceived` and `SafetyCode`.
+4. The host sends the current key and version in a KEY batch, followed by a
+   POLICY frame (when the 3-per-5-s cap allows). The joiner installs the key,
+   learns the version and emits `KeyReceived` and `SafetyCode`, and learns the
+   mode through `PolicyChanged`.
 
 ### 10c. Joining with the code only
 
@@ -288,8 +333,10 @@ second. Both are constructor options (`timing.tokenBurst`,
 ### 10e. Host migration
 
 1. The server's `members` frame names a new host.
-2. If the local member is the new host and holds a key: send HELLO_REQUEST and
-   request a rekey.
+2. If the local member is the new host: adopt the last accepted `roomPolicy`
+   (or default to ASK with `PolicyDefaulted` when none was seen), send POLICY
+   with policySeq + 1, send HELLO_REQUEST and, if it holds a key, request a
+   rekey.
 3. If the local member is a key holder and the new host is another member:
    start the migration ladder rank. When it fires, request a rekey.
 4. A key-less new host sends HELLO_REQUEST. The key holder ladder gives it the
@@ -306,6 +353,9 @@ start -> make membership key pair
   on KEY(newer, entry for me): unwrap, install, keep previous 30 s,
       emit KeyReceived + SafetyCode
   on REFUSE: emit KeyRefused(reason), stop HELLO retries
+  on POLICY from current host with newer policySeq: set roomPolicy,
+      emit PolicyChanged(policy)
+  on unknown type with version 1: consume and ignore
   magic frame that fails parse -> treat as ordinary chat
 leave / stop -> zero private key, room keys and state
 
@@ -322,7 +372,11 @@ on HELLO from roster member:
   keyless or link joiner or different version -> 500 ms batch
 on batch timer: one KEY to pending members, split by size
 on members frame with removal: admitted/known removed; rekey (coalesce 2 s)
-on members frame, became host: HELLO_REQUEST; rekey if key held
+on members frame, became host: adopt roomPolicy or ASK + PolicyDefaulted;
+      send POLICY (seq+1); HELLO_REQUEST; rekey if key held
+on setPolicy while host: policySeq+1, send POLICY, emit PolicyChanged
+on KEY or REFUSE answer batch: POLICY (c) if the cap allows
+on POLICY from non-host or old policySeq: ignore
 on KEY same version within 5 s: adopt smaller distributor id, keep other 30 s
 tick: batch, ask timeouts, ladder, rekey timers, shared budget
 
@@ -374,6 +428,10 @@ tick: HELLO retries/answers, ladders, rekey, shared budget
 - **AUTO mode.** In AUTO the room code works as the chat password. Anyone who
   knows the 6-character code can join and get the key; the safety code check
   and a rekey after removal are the remaining controls.
+- **Dropped POLICY.** A malicious operator can drop POLICY frames, so a new
+  host may not know the old mode. This is why the unknown case defaults to ASK,
+  not AUTO, and emits `PolicyDefaulted`. The operator cannot forge a POLICY as
+  the host without also passing the server-stamped sender check.
 - **Invite links.** The link carries no key version. A link older than the
   latest rekey fails its proof in PRIVATE mode and is refused. The share
   screen must always show a link with the current key; after a rekey in PRIVATE
@@ -415,21 +473,24 @@ Files under `src/clientkit/keyshare/`:
 
 - `crypto.ts` — base64url, P-256 ECDH, HKDF, HMAC, AES-GCM wrap/unwrap, proof,
   safety code, chat seal/open, nonce helpers, zeroing.
-- `wire.ts` — encode and decode HELLO, KEY, HELLO_REQUEST, REFUSE and the chat
-  carrier.
+- `wire.ts` — encode and decode HELLO, KEY, HELLO_REQUEST, REFUSE, POLICY,
+  unknown message types and the chat carrier.
 - `session.ts` — `KeyShareSession` state machine. Options: party code, member
   id, clock, random source, `maxFrameBytes`, `policy` (`auto` | `ask` |
   `private`), `timing`, `initialKey`, `initialKeyVersion`, `createKey`.
   Inputs: `start`, `updateRoster`, `receiveFrame`, `tick`, `onServerError`,
   `setPolicy`/`setPrivateMode`, `allow`, `deny`, `encryptChat`, `decryptChat`,
-  `leave`. Outputs: frames to send, key changes, events (`KeyNeeded`,
-  `KeyReceived`, `SafetyCode`, `NoKey`, `KeyChanged`, `KeyRefused`,
-  `KeyRequested`, `KeyTooLong`, `ServerLimitTooLow`, `KeyVersionLimit`).
+  `leave`. Queries include `roomPolicy()` and `policySeq()`. Outputs: frames to
+  send, key changes, events (`KeyNeeded`, `KeyReceived`, `SafetyCode`,
+  `NoKey`, `KeyChanged`, `KeyRefused`, `KeyRequested`, `KeyTooLong`,
+  `ServerLimitTooLow`, `KeyVersionLimit`, `PolicyChanged`, `PolicyDefaulted`,
+  `PolicySeqLimit`).
 - `index.ts` — public exports.
 
 `docs/keyshare-test-vector.json` pins fixed private keys, messages, REFUSE,
-the private-mode HELLO decisions, a wrapped entry unwrap and negative cases.
+POLICY encode, the private-mode HELLO decisions, policy migration results, an
+unknown message type, a wrapped entry unwrap and negative cases.
 `test/keyshare.test.ts` checks the vectors, in-process lifecycle simulations
 with a fake broadcast relay (rate limit, loss, reordering, ladder, tie-break,
-shared budget, ASK, PRIVATE, size floor, version limit) and an integration test
-over the real Node hub.
+shared budget, ASK, PRIVATE, size floor, version limit, policy migration and
+unknown types) and an integration test over the real Node hub.
