@@ -39,4 +39,4 @@ new_sqlite_classes = ["PartyRoom", "IpLimiter"]
 # JAM_CHAT_E2EE_MAX_BYTES = "1280"
 # JAM_CHAT_MAX_LENGTH = "300"
 # JAM_CHAT_RATE_COUNT = "5"
-# JAM_CHAT_RATE_WINDOW_MS = "7000"
+# JAM_CHAT_RATE_WINDOW_MS = "10000"
