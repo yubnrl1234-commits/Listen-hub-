@@ -34,7 +34,7 @@ describe("config", () => {
     expect(config.chat_enabled).toBe(true);
     expect(config.chat_max_length).toBe(300);
     expect(config.chat_rate_count).toBe(5);
-    expect(config.chat_rate_window_ms).toBe(10000);
+    expect(config.chat_rate_window_ms).toBe(7000);
     expect(() => resolveConfig({ chat_enabled: "yes" as never })).toThrow(ConfigError);
     expect(() => resolveConfig({ chat_max_length: 1.5 })).toThrow(ConfigError);
     expect(() => resolveConfig({ chat_max_length: 0 })).toThrow(ConfigError);

@@ -62,7 +62,7 @@ are an extension of this repository and use the same `JAM_` prefix.
 | `JAM_CHAT_E2EE_MAX_BYTES` | `1280` | largest decoded ciphertext, `64..16384` |
 | `JAM_CHAT_MAX_LENGTH` | `300` | longest chat message, in Unicode code points |
 | `JAM_CHAT_RATE_COUNT` | `5` | chat messages one member may send per window |
-| `JAM_CHAT_RATE_WINDOW_MS` | `10000` | length of the chat rate window |
+| `JAM_CHAT_RATE_WINDOW_MS` | `7000` | length of the chat rate window |
 
 Example:
 

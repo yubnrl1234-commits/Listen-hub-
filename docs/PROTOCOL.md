@@ -104,7 +104,7 @@ default, a negative or zero value is accepted. Values are read once at startup.
 | chat_e2ee_max_bytes | 1280 | `64..16384`; extension setting | largest accepted decoded ciphertext, in bytes |
 | chat_max_length | 300 | `1..2000`; extension setting | longest chat message, in Unicode code points |
 | chat_rate_count | 5 | `1..100`; extension setting | chat messages one member may send per window |
-| chat_rate_window_ms | 10000 | `1000..600000`; extension setting | length of the sliding chat window |
+| chat_rate_window_ms | 7000 | `1000..600000`; extension setting | length of the sliding chat window |
 
 ## 4. REST
 
@@ -478,7 +478,7 @@ snapshots or to the activity feed.
 | `chat_enabled` | `true` | boolean | when `false` a `chat` frame is ignored like an unknown type: no error, no budget spent |
 | `chat_max_length` | `300` | `1..2000` | longest accepted message, counted in Unicode code points |
 | `chat_rate_count` | `5` | `1..100` | messages one member may send inside one window |
-| `chat_rate_window_ms` | `10000` | `1000..600000` | length of the sliding window |
+| `chat_rate_window_ms` | `7000` | `1000..600000` | length of the sliding window |
 
 An invalid value is rejected at construction, like every other setting.
 

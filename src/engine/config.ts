@@ -35,7 +35,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   chat_e2ee_max_bytes: 1280,
   chat_max_length: 300,
   chat_rate_count: 5,
-  chat_rate_window_ms: 10000,
+  chat_rate_window_ms: 7000,
 };
 
 const INT_KEYS = [
